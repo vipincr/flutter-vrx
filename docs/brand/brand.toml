@@ -62,6 +62,26 @@ mist = "#8B93A1"
 mark = "mark"
 wordmark = "wordmark"
 
+[sound.boot]                    # the startup chord (plan 0039 D12): octiva's pad voice renders it on the build host, held to the UI standard's [sound.boot] rows
+# vrx's baseline, an ethereal pad (owner, 2026-11-19: "a beautiful sounding ethereal chord than just a mechanical voice"). Chosen by
+# arithmetic from octiva's defaults and the owner's words, not by ear (to be confirmed on the PW-SH7's speaker): an open voicing over
+# D3, root, fifth, ninth and major tenth (D A E F#), so the notes sit apart and the third floats an octave and a tone up; the
+# notes enter 160 ms apart, low first, each rising over 1.2 s and detuned 9 cents so the partials beat slowly; a 0.4 s hold, a 1.8 s
+# release and a 1.2 s tail from a large, half-damped room at 45 percent wet. The chime runs 3.9 s, and its level is -20 LUFS.
+root = "D3"
+voicing = [0, 7, 14, 16]
+attack_s = 1.2
+release_s = 1.8
+detune_cents = 9.0
+brightness = 0.45
+stagger_s = 0.16
+hold_s = 0.4
+tail_s = 1.2
+room = 0.88
+damping = 0.5
+wet = 0.45
+level_lufs = -20.0
+
 [fonts]                         # files by role; each family name is read from its file
 ui = "FiraSans-Regular.ttf"
 ui_light = "FiraSans-Light.ttf"

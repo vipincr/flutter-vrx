@@ -85,6 +85,7 @@ icon_button = 5       # a glyph that is itself a control
 status_button = 4     # a glyph in the status strip, an indicator and not a target
 qr_min = 18           # the smallest a QR code can be for a phone's camera to read
 drawer_pull_min = 27  # how far the quick drawer is pulled before it opens
+level_bar = 36        # the length of a level's bar: the on-screen level's (component.level_osd), a glance wide
 
 # How tall a control is (a button, a field, a list row), and so how tall its target is. Each is at least the touch floor
 # ([floor.touch_target]): the resolver raises one that is not, so no brand can make a control a finger misses.
@@ -243,6 +244,13 @@ spring = "springs.expressive.spatial"         # a floating thing, which may over
 # The lengths are starting values, since no primary source gives one for a transition: they are set on the bench, by eye, and
 # [floor.motion] caps them. out_ms is the dip, in_ms the rise after the first paint, boot_in_ms the rise out of the first dark.
 
+# The on-screen level (plan 0037 D5, [component.level_osd]) stays up osd_ms after the last change that raised it, and a repeated change
+# restarts the time; on the still tier it appears and goes in one paint. A starting value (a person glancing at a level wants a second
+# and a half, no source gives one), set on the bench; [floor.osd_wait] caps it.
+
+[transition]
+osd_ms = 1500
+
 [transition.through_dark]
 out_ms = 150
 in_ms = 250
@@ -286,11 +294,138 @@ curve = "CIE 1931 lightness"
 unit = "permille"
 lit_floor_permille = 80
 change_ms = 200
+# step is what one press of a brightness key moves the person's brightness (plan 0037 D6): a sixteenth of the range, so a sweep from
+# dark to full is sixteen presses, each a visible step on the perceived scale. A starting value, set on the bench.
+step = 62
 vector_y = [
   0.000000, 0.005535, 0.011260, 0.019086, 0.029891, 0.044155, 0.062359,
   0.084984, 0.112510, 0.145417, 0.184187, 0.229298, 0.281233, 0.340472,
   0.407494, 0.482781, 0.566813, 0.660070, 0.763034, 0.876183, 1.000000,
 ]
+
+# --- the system volume (plan 0037 D6, plan 0039 D15) -----------------------------------------------------------------------------
+# The volume is one number like the light: per mille, 0 to 1000, already on the perceptual taper (the engine, vrx-sound, owns the
+# mapping to the board's dB range and the store; a UI sends per mille and never touches ALSA). step is what one press of a volume
+# key, or one tap on a step control, moves it: a sixteenth of the range. A starting value, set on the bench by ear.
+
+[audio]
+unit = "permille"
+step = 62
+
+# --- sound (plan 0039 D12) ----------------------------------------------------------------------------------------------------
+# Sound is a design token like colour and motion. This table is the SCHEMA: what a sound is made of, the unit of each part and the
+# range a brand may set it in. The VALUES are the identity package's, in brand.toml under [sound.boot] (vrx's own package carries
+# the baseline, a client's its own): `vrx-brand check` holds them to this table and `vrx-brand chime` renders them, at build time
+# on the host, through octiva's pad voice (octiva-chime) into the WAV the image plays at boot. A device never synthesises the chime.
+# A design.toml cannot touch this table (it is frozen with the other contracts); a brand's sound is brand.toml's.
+#
+# [sound.boot] is the startup chord, the one sound the system makes of its own accord. It is a pad: a voicing (semitones above a
+# root) whose notes enter `stagger_s` apart, each a few slightly detuned partials with a slow raised attack, held, released, and
+# sent through a room whose tail rings after the last note. Room for [sound.notify], [sound.alert] and [sound.key] later, each its
+# own table of rows in this shape. Each row is {kind, unit, min, max, what}:
+#   kind "note"       a MIDI note (a number, or a name such as D3 or F#4; C4 = 60), min and max in MIDI numbers
+#   kind "intervals"  a list of whole semitone counts above the root, strictly ascending, count_min..count_max long, each min..max
+#   kind "number"     a number min..max in the row's unit
+# [sound.limits] holds what no single row can: boot_total_s_max bounds the chime's length, (n-1) * stagger_s + hold_s + release_s
+# + tail_s (the last onset, the hold, the release and the room's tail), because a chime that runs long delays nothing but is
+# resented the third morning. The loudness is a level in LUFS (ITU-R BS.1770 integrated, both channels); octiva refuses a level
+# whose peak would pass -1 dBFS rather than clip, and a level over -14 LUFS is not a chime.
+
+[sound.limits]
+boot_total_s_max = 6.0
+
+[sound.boot.root]
+kind = "note"
+unit = "MIDI note"
+min = 36                   # C2
+max = 72                   # C5
+what = "the pad's root: the lowest note of the voicing"
+
+[sound.boot.voicing]
+kind = "intervals"
+unit = "semitones above the root"
+min = 0
+max = 36
+count_min = 1
+count_max = 6
+what = "the chord as intervals over the root, ascending; an open voicing (root, fifth, ninth, tenth) leaves room between the notes"
+
+[sound.boot.attack_s]
+kind = "number"
+unit = "s"
+min = 0.0
+max = 4.0
+what = "each note's rise to full level; slow is what makes a pad"
+
+[sound.boot.release_s]
+kind = "number"
+unit = "s"
+min = 0.1
+max = 6.0
+what = "each note's fall to silence after its hold"
+
+[sound.boot.detune_cents]
+kind = "number"
+unit = "cents"
+min = 0.0
+max = 30.0
+what = "how far each note's detuned partials sit from pitch; the slow beating between them is the shimmer"
+
+[sound.boot.brightness]
+kind = "number"
+unit = "0..1"
+min = 0.0
+max = 1.0
+what = "how much of the upper harmonics each note carries"
+
+[sound.boot.stagger_s]
+kind = "number"
+unit = "s"
+min = 0.0
+max = 1.0
+what = "the gap between one note's entry and the next, low note first"
+
+[sound.boot.hold_s]
+kind = "number"
+unit = "s"
+min = 0.0
+max = 3.0
+what = "how long the chord sustains after the last note has risen"
+
+[sound.boot.tail_s]
+kind = "number"
+unit = "s"
+min = 0.0
+max = 6.0
+what = "how long the room rings after the last note has gone"
+
+[sound.boot.room]
+kind = "number"
+unit = "0..1"
+min = 0.0
+max = 1.0
+what = "the size of the room"
+
+[sound.boot.damping]
+kind = "number"
+unit = "0..1"
+min = 0.0
+max = 1.0
+what = "how fast the room absorbs the highs; more is a softer, darker tail"
+
+[sound.boot.wet]
+kind = "number"
+unit = "0..1"
+min = 0.0
+max = 1.0
+what = "the room's share of the mix"
+
+[sound.boot.level_lufs]
+kind = "number"
+unit = "LUFS"
+min = -40.0
+max = -14.0
+what = "the integrated loudness of the file; the system volume (plan 0037) scales it on the device"
 
 # --- type ------------------------------------------------------------------------------------------------------------
 # A role is chosen by what the text IS and set by its SIZE_PT: its size in points on a device whose median body size is the
@@ -899,6 +1034,13 @@ paths = ["transition.resume.essentials_max_ms"]
 max_ms = 3000
 catches = "a splash held until a reporter that never speaks: the wake that looks like a hang"
 source = "plan 0034 D3 (the bound ends the wait so a missing reporter never holds the splash); the cap is a starting value, set on the bench with the 1500 ms bound"
+
+[floor.osd_wait]
+kind = "bound"
+paths = ["transition.osd_ms"]
+max_ms = 3000
+catches = "a level display that stays over the content: it hides what a person is reading for longer than a glance needs"
+source = "plan 0037 D5 (the OSD ends at its time bound); the cap is a starting value, set on the bench with the 1500 ms bound"
 
 [floor.focus_on_fill]
 kind = "focus"
@@ -2292,3 +2434,39 @@ handle = { opacity = "opacity_permille.disabled" }
 disabled = { track = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, active_track = { opacity = "opacity_permille.opaque" }, handle = { opacity = "opacity_permille.opaque" } }
 [component.slider.tier.epaper]
 disabled = { track = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, active_track = { opacity = "opacity_permille.opaque" }, handle = { opacity = "opacity_permille.opaque" } }
+
+[component.level_osd]
+# The on-screen level (plan 0037 D5): what a key press or a change made away from the drawer shows, for [transition] osd_ms, over the
+# content, centred low on the screen (the window manager's overlay layer, so it covers an applet and never the drawer). A glyph
+# names what moved (the sun for the light, the speaker for sound, the speaker struck through for mute) and the bar is the level, per
+# mille. It is a system overlay that never takes focus or input: it is not interactive, has no focus state, no focus stop and no hit
+# area, and a touch passes through it to what is under. A repeated change restarts the time and moves the bar in place. On the still
+# tier it appears and goes in one paint, and the bar jumps.
+parts = ["container", "icon", "track", "indicator"]
+interactive = false
+[component.level_osd.base]
+container = { fill = "colour.surface_high", radius = "radius_mm.md", border = "border_px.hairline", border_colour = "colour.outline_faint", pad_x = "spacing_mm.lg", pad_y = "spacing_mm.md", gap = "spacing_mm.md", elevation = "elevation.3", motion = "micro.banner" }
+icon = { size = "icon_mm.md", colour = "colour.text" }
+track = { height = "spacing_mm.sm", min_width = "size_mm.level_bar", radius = "radius_mm.pill", fill = "colour.outline_faint" }
+indicator = { height = "spacing_mm.sm", radius = "radius_mm.pill", fill = "gradient.signal" }   # a tier without gradients draws the gradient's fallback slot
+[component.level_osd.variant.light]
+[component.level_osd.variant.sound]
+[component.level_osd.variant.muted]
+icon = { colour = "colour.text_secondary" }
+indicator = { fill = "colour.outline" }   # muted: the level is kept and shown, drawn as not playing
+[component.level_osd.size.md]
+[component.level_osd.state.rest]
+
+[component.level_row]
+# One row of the quick drawer that sets a level (plan 0037 D4): the light's brightness and the system volume are both this row. Its
+# parts are components of their own, because a part a person acts on has a focus state ([floor.control_part]): the glyph at the
+# row's start is an icon_button (the volume's is the mute toggle, struck through while muted; the light's is the bulb) and the
+# bar is a slider. The row only fixes how they sit: its height is a finger's, the gap between them one spacing step.
+parts = ["container"]
+interactive = false
+[component.level_row.base]
+container = { height = "control_mm.sm", gap = "spacing_mm.md" }
+[component.level_row.variant.light]
+[component.level_row.variant.sound]
+[component.level_row.size.md]
+[component.level_row.state.rest]

@@ -119,6 +119,25 @@ Two rows added on 2026-11-17 are worked examples of the other two places:
   UI, screen off and on, power off, suspend, resume). The lengths are starting
   values set on the bench by eye; `floor.motion` caps all three per tier.
 
+The system volume and the on-screen level (plan 0037, 2026-11-19) add four more rows, which the LVGL runtime and the Flutter shell
+both draw and read, so neither spells a number:
+
+- `component.level_osd`: a speaker or a sun and a bar, drawn as a system overlay (no focus, no touch) for `transition.osd_ms` after a
+  change made away from the quick drawer. Variants `light`, `sound` and `muted`. Its motion is `micro.banner`: on a live tier it slides
+  in from the bottom edge and leaves the same way, on the still tier (e-paper) it appears and goes in one paint. `floor.osd_wait` caps
+  `osd_ms`.
+- `component.level_row`: the quick drawer's brightness and volume rows share it (a glyph that is an `icon_button`, a slider bar). The
+  volume row exists only in a build with audio (`vrx_audio`, G097) and when the sound engine answers with a volume.
+- `[audio] step` and `[light] step` (62 per mille, a sixteenth of the range): what one press of a volume or brightness key moves the
+  level. Both kits' key paths read them (`UI_AUDIO_STEP_PERMILLE` and `UI_LIGHT_STEP_PERMILLE` in C, `vrxAudioStepPermille` and
+  `vrxLightStepPermille` in Dart, the latter written by `cargo xtask ui-standard`). `[audio]` is a contract table like `[light]`:
+  a brand cannot set it.
+- `transition.osd_ms` (1500): how long the level stays up, a starting value set on the bench.
+
+The glyphs are the icon set's, not a kit's: the LVGL runtime draws `VRX_ICON_SPEAKER`, `VRX_ICON_SPEAKER_MUTED` and `VRX_ICON_SUN` (rows in
+`ICONS` of `scripts/make/make_icon_font.py`, then regenerate), the Flutter kit `VrxSymbols.volume_up`, `volume_off` and `brightness_high`
+(`flutter/vrx_kit/standard/glyphs.toml`, then `cargo xtask glyphs`).
+
 ### Promoted or local: every UI commit says which (G086)
 
 A commit that changes UI code carries a trailer saying where the fix went:
@@ -149,3 +168,16 @@ both palettes' slots, type weights and sizes, radii, elevation and
 component properties. `vrx-brand check <package>` validates the package;
 `design_build.py --package <package> --only resolve` shows what the floors
 moved. See [WHITE_LABEL.md](WHITE_LABEL.md) for the rest of the package.
+
+## Sound
+
+Sound is a token like colour and motion. evrx-rt's standard has a `[sound]` table that is the schema: `[sound.boot]` lists each
+part of the startup chord (root, voicing as intervals, attack, release, detune, brightness, stagger, hold, tail, room, damping,
+wet, level in LUFS) with its unit and range, and `[sound.limits]` bounds the chime's length. The values are the package's own,
+under `[sound.boot]` in `brand.toml` (vrx's baseline is `brand/brand.toml`; a client's package sets its own). A `design.toml`
+cannot touch `[sound]`: it is a contract table, and the design site's Sound page shows each row beside the package's value.
+
+`vrx-brand check <package> <standard>` holds the tokens to the rows and `vrx-brand chime` renders them through `octiva-chime`
+(octiva's pad voice) on the build host, at the rate the board declared, into the WAV vrx-splash plays; the same tokens write the
+same bytes, and a device never synthesises the chime. To hear a change before a build, run `scripts/tests/chime-check.sh` (it
+leaves nothing behind) or call `octiva-chime` with the flags `vrx-brand` passes (`chime_args` in `brand.py`).
