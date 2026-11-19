@@ -64,7 +64,10 @@ table explains them.
 |---|---|---|
 | `dark` | shade, paper, core, signal on ink | boot splashes, GRUB, the UI, print |
 | `light` | slate, ink, core, signal on paper | light grounds |
-| `mono` | one colour | 1-bit framebuffers, e-paper, etching, the smallest sizes |
+| `mono` | shade, paper, slate, mist on ink: the dark variant's tones in greys | greyscale panels and print, where the pyramid keeps its split and its two-tone point |
+
+A panel that is truly 1 bit draws the mark's silhouette flat in one colour (its coverage, cut at half): the last
+fallback, for that panel alone. A colour panel draws `dark`, a greyscale one `mono`.
 
 The package holds each as `logo/{mark,wordmark}-<ground>.svg`; the device
 carries them in `/usr/share/vrx/brand` (package `vrx-brand`) beside
@@ -121,6 +124,16 @@ writes flats, sharps, the diminished ring and the major-seventh triangle
 inside running text (`VRX_MUSIC_*` in its `ui_icons.h`), and vrx keeps every
 such character renderable everywhere.
 
+## Company
+
+The product is made by **Gramini Labs**, the trading name of **Gramini Consulting**, a partnership firm registered
+under the Indian Partnership Act, 1932 (gramini.com, About and Terms, retrieved 2026-11-19). `brand.toml [company]`
+holds the legal and trading names, the site, the support address, the privacy and terms pages, the postal address and
+the copyright line; `[licence]` holds the product's own licence statement. Settings > About and its Legal page,
+os-release (`VENDOR_NAME`, `VENDOR_URL`, `HOME_URL`, `SUPPORT_URL`, `PRIVACY_POLICY_URL`) and the USB gadget's
+manufacturer read them (plan 0040 D4). A white-label package states its own company: `vrx-brand check` refuses one
+without it, and G084 fails a client's image that carries "Gramini" anywhere a person reads.
+
 ## Surfaces
 
 | Surface | How it gets the identity | Status |
@@ -128,8 +141,8 @@ such character renderable everywhere.
 | Boot splash (psplash) | `psplash_%.bbappend` renders the wordmark, a 120 x 2 px hairline progress bar on an invisible frame, and psplash's colour header from `vrx-brand-native`; the logo's size is `vrx-splash-policy` (a tenth of `VRX_PANEL_HEIGHT`). vrx's pre-init (`meta-vrx/files/vrx-preinit.sh.in`) starts it before systemd, the kernel's text stays behind it (`quiet`), and `vrx-splash` drives it: the bar every second (systemd's progress or the time against the device's last boot, whichever is further), the end when systemd reports the boot finished, and Q to end it early | built |
 | SVG kit | `vrx-brand` installs every variant in `/usr/share/vrx/brand` | built |
 | System fonts | `vrx-fonts` in `packagegroup-vrx`, every image | built |
-| Flutter UI (vrx-linux) | `vrx_kit` theme names Fira Sans, applets' mono text Fira Code; the layout gate measures in the same files | in progress |
-| LVGL UI (evrx-rt, `lvgl-vrx`) | `lv_font_conv` from the same TTFs, Noto Sans Math and Noto Music chained as `lv_font_t.fallback` | owed |
+| Flutter UI (vrx-linux) | `vrx_kit` theme names Fira Sans, applets' mono text Fira Code, and sets the fallback faces (Noto Sans Math, Noto Music) as `fontFamilyFallback` on every text style; `flutter-vrx` depends on `vrx-fonts`; the layout gate measures in the same files and checks the faces' cmaps against the symbol set | built |
+| LVGL UI (evrx-rt, `lvgl-vrx`) | `lv_font_conv` from the same TTFs: each text face carries the share of the symbol set its own cmap draws, and one `vrx_symbols_<px>` face per size, made from Noto Sans Math and Noto Music, is chained as `lv_font_t.fallback` behind every role | built |
 | u-boot logo | the mark alone (the strata), shown over u-boot's console where its own badge would be, the way Linux shows its penguin: `vrx-uboot-logo.bbclass` renders it with `vrx-brand boot-logo bmp` over `drivers/video/u_boot_logo.bmp`. Bootloaders and kernels show the mark, never a copy of the full splash, so nothing has to match psplash's geometry | built (pwsh7) |
 | Kernel boot logo | the same mark as the kernel's clut224 logo (`vrx-brand boot-logo ppm`) | owed: the logo is a tracked file in each family's kernel tree, and rewriting it marks the version `-dirty`; it needs a per-family logo patch |
 | GRUB (am62x) | a `prism` PNG background rendered by `vrx-brand-native` | owed |

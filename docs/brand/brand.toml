@@ -10,15 +10,33 @@
 
 id = "vrx"                      # lowercase [a-z][a-z0-9-]*: the distro ID, file prefix, uname tag
 name = "vrx"                    # the OS name people read
-vendor = "vrx"                  # who makes it (os-release VENDOR_NAME)
-cpe_vendor = "vrx"              # os-release CPE_NAME's vendor part
-# home_url, support_url, bug_url, vendor_url: none published yet (optional)
+cpe_vendor = "gramini"          # os-release CPE_NAME's vendor part
+vendor_url = "https://gramini.com"
+home_url = "https://gramini.com"
+support_url = "https://gramini.com/contact"
 hostname_prefix = "vrx"         # the device's default hostname is <prefix>-<board>
 bluetooth_prefix = "vrx"
 hotspot_prefix = "vrx"
 
+# The company behind the product (plan 0040 D4): About, Legal and os-release read it; every brand
+# states its own, and a client's image carrying another company's is refused (G084). vrx's, from
+# gramini.com (About, Contact, Terms; retrieved 2026-11-19).
+[company]
+legal_name = "Gramini Consulting"
+legal_form = "a partnership firm registered under the Indian Partnership Act, 1932"
+trading_name = "Gramini Labs"
+url = "https://gramini.com"
+support_email = "corporate@gramini.com"
+privacy_url = "https://gramini.com/privacy"
+terms_url = "https://gramini.com/terms"
+address = "A 1803, Purva Eternity, Near Athani Junction, Kakkanad, Kochi 682030, India"
+copyright = "© 2025 Gramini Labs. All rights reserved."
+
+[licence]                       # the product's own software; third-party licences ship beside it
+statement = "Proprietary software of Gramini Consulting. All rights reserved."
+
 [usb]                           # the USB gadget a host computer sees
-manufacturer = "vrx"
+manufacturer = "Gramini Labs"
 vid = "0x1d6b"                  # Linux Foundation's multifunction gadget pair:
 pid = "0x0104"                  # a client ships its own (the audit reports these as unclaimed)
 

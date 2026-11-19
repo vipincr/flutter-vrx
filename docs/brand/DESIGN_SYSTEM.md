@@ -104,6 +104,21 @@ Then run `design_build.py` (incremental), and the change reaches both kits
 and every brand. Widget code cannot take a hand-set look: G085 refuses
 literal colours, sizes, radii, durations and font names there.
 
+Two rows added on 2026-11-17 are worked examples of the other two places:
+
+- `floor.border_clearance` (a floor row, kind `border_clearance`, `min_mm = 0.5`):
+  a container that draws a border keeps its content at least 0.5 mm off the
+  line, and a padding below that moves to the smallest spacing token that
+  meets it. The owner saw the Clock applet's nav bar run its top hairline
+  into the three tab buttons; the fix was the row, and `ui_check_bounds`
+  reads the same value (`UI_BORDER_CLEAR_X10MM`, generated from the row), so
+  a screen's own bordered box is held to it too.
+- `transition.through_dark` (a token table, plan 0033 D1 and D6): `out_ms =
+  150`, `in_ms = 250`, `boot_in_ms = 400` and the `moments` that dim the light,
+  change the screen in one paint and raise it again (boot to splash, splash to
+  UI, screen off and on, power off, suspend, resume). The lengths are starting
+  values set on the bench by eye; `floor.motion` caps all three per tier.
+
 ### Promoted or local: every UI commit says which (G086)
 
 A commit that changes UI code carries a trailer saying where the fix went:

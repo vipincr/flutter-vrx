@@ -119,6 +119,11 @@ regular = 3           # a control's frame, the focus frame
 thick = 4             # a selected frame; the outline of the highest surfaces on e-paper
 none = 0              # no frame: a control that takes no tap (a disabled key) shows none
 
+# How many lines a text part may take before it is cut, a count of whole lines. A label is never cut inside its limit: it
+# wraps, and the row or control grows to hold it.
+[line_count]
+row_title = 3         # a list row's title: a long identifier in the UI face needs three lines on the 2.8" panel
+
 # --- elevation (plan 0025 D4) ----------------------------------------------------------------------------------------
 # How far a surface stands off the one below it, and what each display can draw of that. full: a shadow in the shadow slot
 # (offset down dy_mm, blurred blur_mm, grown spread_mm, at opacity), for a GPU or a software path fast enough for it.
@@ -163,6 +168,19 @@ full = { dy_mm = 2.2, blur_mm = 4.6, spread_mm = 0, opacity = 0.40 }
 light = { tone_step = 10, border = "border_px.thick" }
 grey = { border = "border_px.thick" }
 epaper = { outline = "border_px.thick" }
+
+# --- focus (the owner, 2026-11-16) ------------------------------------------------------------------------------------
+# How a focused control shows it, per display tier. The owner, at the PW-SH7's 3 px focus outline: "the highlights on the
+# titlebar and even around the tiles is too bold it can be a simple background glow. and that can be a vrx design system
+# default". full and light: a glow in the focus colour around the control, no offset (blurred blur_mm, grown spread_mm,
+# at opacity), in place of the ring the component states name; at 0.7 its brightest edge keeps the focus floors' 3:1
+# against a dark page. The light tier blurs less, since blur is LVGL's costliest software draw. grey and epaper: the
+# ring (glow = false), since a halo on four greys or one bit is a smudge.
+[focus]
+full = { glow = true, blur_mm = 1.2, spread_mm = 0.2, opacity = 0.7 }
+light = { glow = true, blur_mm = 0.8, spread_mm = 0.2, opacity = 0.7 }
+grey = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0 }
+epaper = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0 }
 
 # --- gradients (plan 0025 D4) ----------------------------------------------------------------------------------------
 # A named gradient: its angle in degrees (0 runs left to right, 90 top to bottom), its stops (a slot, where it sits in
@@ -214,6 +232,65 @@ slow = 600                 # a progress bar's fill, a celebration
 standard = "springs.standard.spatial"         # content moving from one place to another
 out = "springs.standard.effects"              # something arriving: fast, settling, never past its stop
 spring = "springs.expressive.spatial"         # a floating thing, which may overshoot
+
+# --- transitions through dark (plan 0033 D1, D6) -----------------------------------------------------------------------------
+# A system moment changes what the glass shows by dimming the light, changing the screen in one paint, and raising the light
+# again; the drawn content still changes in one paint, so the still tier keeps its promise. The moments are: the kernel's
+# hand-off to the splash (dark until the splash's first paint), the splash to the UI, the screen going off and on, power off and
+# suspend (the light is down before the request), and resume. An applet's launch and close and a change inside an applet are
+# not among them (owner, 2026-11-17: they stay one paint on the still tier and the tier's own motion on the others). A board whose
+# light cannot dim (a gpio backlight, HDMI, e-paper) cuts on the still tier and fades through black in frames on the full tier.
+# The lengths are starting values, since no primary source gives one for a transition: they are set on the bench, by eye, and
+# [floor.motion] caps them. out_ms is the dip, in_ms the rise after the first paint, boot_in_ms the rise out of the first dark.
+
+[transition.through_dark]
+out_ms = 150
+in_ms = 250
+boot_in_ms = 400
+moments = ["boot_to_splash", "splash_to_ui", "screen_off", "screen_on", "power_off", "suspend", "resume"]
+
+# --- resume (plan 0034 D1, D3, D5, D6) -----------------------------------------------------------------------------------------
+# What "resume" in the moments above means: a wake from suspend, or a restore from hibernation, shows the splash first. Before the
+# request goes, after the light is down, the UI draws the splash frame (the file /usr/share/vrx/splash/<W>x<H>-<FOURCC>.raw, the
+# panel's geometry, rows top to bottom, no header); on the wake the light rises to the splash and holds it until the three
+# essentials are back, or until essentials_max_ms: (1) vrxhost's first Facts after the wake (a fresh battery), (2) the UI's input
+# readers hold their devices, (3) the wall clock comes from a source the board has. Then the UI goes through dark into its own
+# frame. After the bound the clock shows unknown until its source arrives. Both numbers are starting values, set on the bench:
+# essentials_max_ms is held by [floor.resume_wait]; splash_level_permille is the light's level for the splash, per mille of
+# perceived brightness, never above the person's own and never under [light] lit_floor_permille. The kernel's own paint of the
+# splash (plan 0034 D4) takes its backlight level from the same number.
+
+[transition.resume]
+essentials_max_ms = 1500
+splash_level_permille = 500
+
+# --- the light (plan 0033 D2) ----------------------------------------------------------------------------------------------
+# One number is a brightness everywhere: per mille, 0 to 1000, PERCEIVED. It is CIE 1931 lightness L* (CIE 15:2004, the
+# 1976 L* inverse) scaled by ten, so equal steps of the slider are equal steps to the eye: L* = permille / 10, and the light's
+# relative luminance is Y = L* / (24389/27) for L* <= 8 and ((L* + 16) / 116)^3 above (the two meet at 0.008856). A kit maps a
+# per mille to the level of its own light by the level whose luminance is nearest this curve's.
+# lit_floor_permille is the dimmest a lit screen goes: a person who asks for the bottom of the slider gets a screen they can
+# still read. 80 is L* 8, the foot of the curve (Y = 0.0089 of full luminance, about 3 nit on a 350 nit panel); it replaces
+# plan 0010 D8's "a tenth of the level", which was linear in the level and so a different brightness on every board. The value
+# is a starting one, read on the PW-SH7's glass in a dark room, and is moved on the bench.
+# change_ms is how long the light takes to go from where it is to a new brightness the person chose (a slider sample, a tap on its
+# track, a Settings row): owner, 2026-11-19, on the PW-SH7: "slider for brightness works, but cant it transition from its initial
+# point to the final one smoothly ?". A drag retargets the running fade at each sample, from the level the light has, never from
+# where the last one began. It is a fade of the light, not drawn motion, so the still tier keeps it (as it keeps
+# [transition.through_dark]); [floor.motion] caps it. 200 is a starting value, set on the bench.
+# vector_y is the curve at per mille 0, 50, ... 1000 (six decimals), computed from the formula above: a kit in any language
+# checks its own implementation against it.
+
+[light]
+curve = "CIE 1931 lightness"
+unit = "permille"
+lit_floor_permille = 80
+change_ms = 200
+vector_y = [
+  0.000000, 0.005535, 0.011260, 0.019086, 0.029891, 0.044155, 0.062359,
+  0.084984, 0.112510, 0.145417, 0.184187, 0.229298, 0.281233, 0.340472,
+  0.407494, 0.482781, 0.566813, 0.660070, 0.763034, 0.876183, 1.000000,
+]
 
 # --- type ------------------------------------------------------------------------------------------------------------
 # A role is chosen by what the text IS and set by its SIZE_PT: its size in points on a device whose median body size is the
@@ -409,11 +486,34 @@ tracking_em = 0.08
 family_role = "mono"
 transform = "upper"
 
-# The family each role is set in, by fontconfig name (Flutter names it; LVGL's faces are generated from its files, D6).
+# The family each role is set in, by fontconfig name (Flutter names it; LVGL's faces are generated from its files, D6), and the
+# faces behind them: `fallback` lists the families a glyph the role's face lacks is looked up in, in order (plan 0036 D2, D4).
+# Flutter's theme sets it as fontFamilyFallback on every text style; LVGL's symbol faces are generated from the same files. Like
+# the roles it is a fact of the identity package's faces (brand.toml [fonts] fallback), never a design value.
 [family]
 ui = "Fira Sans"
 display = "Fira Sans"
 mono = "Fira Code"
+fallback = ["Noto Sans Math", "Noto Music"]
+
+# The code points every vrx UI draws, in every kit (plan 0036 D1): scientific, mathematical and musical notation beside the
+# Latin-1 and Greek a unit needs. One list for LVGL (scripts/lib/symbol_set.py: each text face takes the share its UI face has,
+# one vrx_symbols_<px> face per size takes the rest from the fallback faces) and for Flutter (vrx_kit's fontFamilyFallback and its
+# test, vrx-brand's check), so the two cannot draw different glyphs. A group is space-separated hex code points or ranges; the
+# characters are in the comment. A code point that no face of the package has is refused by the checks (leave it out or add a
+# face). Left out because no face has it: U+2103, U+2109, U+210F (degree Celsius, degree Fahrenheit, h-bar), U+2300 (diameter
+# sign), U+23FB-23FC (power symbols).
+[glyphs.symbols]
+latin1       = "00A0-00FF"                      # Latin-1 Supplement: µ ± × ÷ é ü ñ ß ø ° ¼ ½ ¾ and the rest
+greek        = "0391-03A1 03A3-03A9 03B1-03C9"  # ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψω
+punctuation  = "2013-2014 2016 2018-2019 201C-201D 2020-2022 2026 2030 2032-2034 2044"   # – — ‖ ‘ ’ “ ” † ‡ • … ‰ ′ ″ ‴ ⁄
+super_sub    = "2070 2074-208E"                 # ⁰ ⁴-⁹ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ ₀-₉ ₊ ₋ ₌ ₍ ₎
+letterlike   = "2102 2113 2115-2116 211A 211D 2122 2124"   # ℂ ℓ ℕ № ℚ ℝ ™ ℤ (the ohm is Greek Omega, U+03A9: U+2126 normalises to it)
+number_forms = "2153-2154 215B-215E"            # ⅓ ⅔ ⅛ ⅜ ⅝ ⅞
+arrows       = "2190-2195 21A6 21A9-21AA 21D0 21D2 21D4"   # ← ↑ → ↓ ↔ ↕ ↦ ↩ ↪ ⇐ ⇒ ⇔
+math         = "2200 2202-2209 220B 220F 2211-2213 2216-2221 2223 2225-222E 2234-2237 223C-223D 2243 2245 2248-2249 2250 2260-2262 2264-2267 226A-226B 226E-226F 227A-227B 2282-2287 228A-228B 2295-2299 22A2-22A5 22A8 22C0-22C3 22C5-22C6 22EF"   # Mathematical Operators in common use: ∀ ∂ ∃ ∅ ∆ ∇ ∈ ∑ − √ ∝ ∞ ∠ ∫ ∮ ∴ ≈ ≠ ≡ ≤ ≥ ≪ ≫ ⊂ ⊆ ⊕ ⊗ ⊥ ⋅ and kin
+technical    = "2308-230B"                      # ⌈ ⌉ ⌊ ⌋
+music        = "2669-266F 1D100-1D103 1D106-1D107 1D10B-1D10C 1D110 1D11E 1D121-1D122 1D12A-1D12B 1D13B-1D13F 1D15D-1D164"   # ♩ ♪ ♫ ♬ ♭ ♮ ♯, barlines, repeats, segno, coda, fermata, clefs 𝄞 𝄡 𝄢, double sharp and flat 𝄪 𝄫, rests, notes
 
 # The panel densities the type scale has a rung for (scripts/lib/make_type_scale.py): a font set per density, chosen by the
 # preprocessor, so a board whose panel is not listed here does not compile. The list is the standard's, never read off board
@@ -508,6 +608,12 @@ budget_bytes = 65536
 #               component differs from rest in every render tier after its colour map (a fill, frame or ink moved by
 #               min_x100, a frame or outline added, taken or reweighted, an inversion; an opacity counts on a colour panel
 #               only). A brand's reference that hides one is put back; else the row's realisation is written for that tier.
+#   border_clearance  min_mm: a component's container that draws a border keeps its content off the line: it sets pad_x and pad_y
+#               at or above min_mm (a fixed size is no excuse), and a padding below the floor moves to the smallest spacing token
+#               that meets it. The same rule is held on the drawn tree by ui_check_bounds ("border clearance"),
+#               which reads UI_BORDER_CLEAR_X10MM, generated from this row, so a screen's own bordered box is held to it too.
+#   bound       paths, max_ms: a wait that ends at a time bound (the resume's essentials, plan 0034) is capped at max_ms, the longest a
+#               person looks at a splash before it is a hang.
 #   resolution  paths, step_mm: a length is held to the step the kits store it in (tenths of a millimetre), the nearest.
 #   type_band   paths (the roles' size_pt): a size whose step (round((size_pt - reference_median_pt) / step_pt)) is outside
 #               the band every density allows is moved to the band's edge at the reference median, and a role whose size at
@@ -782,10 +888,17 @@ source = "WCAG 2.2 SC 2.4.11 and 2.4.13 (3:1, 2 CSS px); plan 0025 D11"
 
 [floor.motion]
 kind = "motion"
-paths = ["motion.duration_ms.*"]
+paths = ["motion.duration_ms.*", "transition.through_dark.out_ms", "transition.through_dark.in_ms", "transition.through_dark.boot_in_ms", "light.change_ms"]
 max_ms = { still = 0, light = 300, full = 600 }
-catches = "a UI that waits on its own animation, or animates on a panel whose tier cannot"
-source = "the tier contract (plan 0062); WCAG 2.2 SC 2.3.3; plan 0025 D11"
+catches = "a UI that waits on its own animation, or animates on a panel whose tier cannot; a screen that takes longer to go dark and come back than a person waits"
+source = "the tier contract (plan 0062); WCAG 2.2 SC 2.3.3; plan 0025 D11; plan 0033 D6 (a fade of the light is not frames, so the full tier's cap is the one that holds it)"
+
+[floor.resume_wait]
+kind = "bound"
+paths = ["transition.resume.essentials_max_ms"]
+max_ms = 3000
+catches = "a splash held until a reporter that never speaks: the wake that looks like a hang"
+source = "plan 0034 D3 (the bound ends the wait so a missing reporter never holds the splash); the cap is a starting value, set on the bench with the 1500 ms bound"
 
 [floor.focus_on_fill]
 kind = "focus"
@@ -816,6 +929,18 @@ min_x100 = 100                  # any move a panel's map keeps: a press, a ring 
 realise = { pressed = "invert", disabled = "outline" }
 catches = "a state that looks like rest on a panel that cannot show the difference"
 source = "plan 0025 Part D design-site renders, epaper tier, 2026-11-15: a selected segment, nav item or list tile drawn as at rest on the 2-level map, a pressed filled button a white box on white, nav_bar's selection unseen on grey, disabled as a grey opacity on e-paper"
+
+[floor.border_clearance]
+kind = "border_clearance"
+min_mm = 0.5
+catches = "content drawn against the border of the box that holds it: a hairline running into the tops of the buttons inside it"
+source = "owner statement 2026-11-17 on the PW-SH7's Clock applet: \"there is a horizontal line that touches the 3 tab buttons, that violates the minimum padding/distance design rule\"; nav_bar drew its hairline as the bar's top border and set no padding (test finding: PW-SH7 Clock, 2026-11-17)"
+
+[floor.control_part]
+kind = "control_part"
+names = ["action", "control"]
+catches = "a control drawn as a part of a component that is not itself interactive: it has no focus state, so its widget draws whatever focus it likes, a border over the standard's glow"
+source = "owner statement 2026-11-19 on the PW-SH7: \"also using the keyboard and focusing on titlebar still draws borders. the glow on the app tiles are fixed same should be on title bar\"; top_bar gave its `action` part a size and a colour and no focus state (finding: PW-SH7, 2026-11-19)"
 
 # --- colour slots (plan 0062) ------------------------------------------------------------------------------------------
 # The 32 functional slots a screen is drawn from. A component names what a colour is FOR; the scheme gives the slot a
@@ -1607,8 +1732,8 @@ still = "the new value"
 [micro.focus]
 token = "spatial_fast"
 follow = "spatial_fast"
-moves = "the focus ring moves between controls on spatial fast"
-still = "moves"
+moves = "on a tier whose focus is the ring ([focus]: grey, epaper) the ring moves between controls on spatial fast; a glow does not travel, it is the focused control's own state and arrives with it"
+still = "the focus look is on the new control at once"
 
 [micro.screen]
 token = "spatial"
@@ -1629,7 +1754,7 @@ still = "the inversion, as before"
 # its build already knows. What each tier caps a timed animation at is a floor ([floor.motion]).
 
 [tier.still]
-promise = "Nothing moves. Every state change is one paint of the final state, and a pressed control shows its inversion and nothing else. A transform other than the identity is refused, and none of the motion engine is built."
+promise = "Nothing moves. Every state change is one paint of the final state, and a pressed control shows its inversion and nothing else. The light may fade around that one paint ([transition.through_dark]): the drawn content still changes in one paint. A transform other than the identity is refused, and none of the motion engine is built."
 
 [tier.light]
 promise = "Springs move position, opacity and colour. A rotation or scale of an element larger than the board's limit lands at once, a fade is left out where its layer cannot be had, nothing is staggered, and a screen slides without fading."
@@ -1667,7 +1792,7 @@ promise = "Everything in the micro table: layers are rotated and scaled whole, s
 parts = ["container", "label", "icon", "focus_ring"]
 interactive = true
 [component.button.base]
-container = { radius = "radius_mm.sm", border = "border_px.hairline", pad_x = "spacing_mm.lg", gap = "spacing_mm.sm", hit = "control_mm.sm", elevation = "elevation.0", motion = "micro.press" }
+container = { radius = "radius_mm.sm", border = "border_px.hairline", pad_x = "spacing_mm.lg", pad_y = "spacing_mm.xs", gap = "spacing_mm.sm", hit = "control_mm.sm", elevation = "elevation.0", motion = "micro.press" }
 label = { type = "type.label_lg" }
 icon = { size = "icon_mm.sm" }
 [component.button.variant.filled]
@@ -1705,6 +1830,36 @@ focus_ring = { colour = "colour.focus", stroke = "border_px.regular", offset = "
 container = { fill = "colour.page", border = "border_px.none" }
 label = { colour = "colour.text_secondary" }
 icon = { colour = "colour.text_secondary" }
+
+[component.icon_button]
+# A glyph that is itself a control: the one component for it (owner, 2026-11-19, on the PW-SH7: "using the keyboard and focusing on
+# titlebar still draws borders. the glow on the app tiles are fixed same should be on title bar"). The top bar had an `action` part with a
+# size and a colour and no focus state, so a control in it took whatever its widget drew; it is this component now, with the focus
+# the tiles take ([focus]: the glow on the glow tiers, the ring on grey and e-paper, nothing animated on the still tier). The glyph's
+# square is size_mm.icon_button (a bar's glyph) or size_mm.status_button (a strip's); the touch target is control_mm.sm either way.
+parts = ["container", "icon", "focus_ring"]
+interactive = true
+[component.icon_button.base]
+container = { radius = "radius_mm.sm", pad_x = "spacing_mm.xs", pad_y = "spacing_mm.xs", hit = "control_mm.sm", elevation = "elevation.0", motion = "micro.press" }
+icon = { size = "icon_mm.md" }
+[component.icon_button.variant.plain]
+icon = { colour = "colour.text" }
+[component.icon_button.variant.tonal]
+container = { fill = "colour.primary_container" }
+icon = { colour = "colour.on_primary_container" }
+[component.icon_button.size.md]
+[component.icon_button.state.rest]
+[component.icon_button.state.hover]
+container = { layer = "colour.primary", layer_opacity = "opacity_permille.hover" }
+[component.icon_button.state.pressed]
+container = { layer = "colour.primary", layer_opacity = "class.pressed_layer_permille" }
+[component.icon_button.state.focus]
+focus_ring = { colour = "colour.focus", stroke = "border_px.regular", offset = "spacing_mm.xs" }
+[component.icon_button.state.disabled]
+container = { fill = "colour.page" }
+icon = { colour = "colour.text_secondary" }
+[component.icon_button.tier.epaper]
+disabled = { container = { border = "border_px.hairline", border_colour = "colour.text_secondary" } }
 
 [component.chip]
 parts = ["container", "label", "icon", "focus_ring"]
@@ -1793,14 +1948,15 @@ container = { border = "border_px.hairline", border_colour = "colour.outline_fai
 [component.card.state.rest]
 
 [component.list_tile]
-parts = ["container", "title", "subtitle", "leading", "trailing", "focus_ring"]
+parts = ["container", "title", "subtitle", "leading", "trailing", "divider", "focus_ring"]
 interactive = true
 [component.list_tile.base]
 container = { pad_x = "spacing_mm.edge_inset", pad_y = "spacing_mm.sm", gap = "spacing_mm.md", hit = "control_mm.md", motion = "micro.press_row" }   # pad_x: a row sits on the client area's inset, as the sections and the controls beside it do (the rounded glass takes anything nearer the edge)
-title = { type = "type.body", colour = "colour.text" }
+title = { type = "type.body", colour = "colour.text", lines = "line_count.row_title" }   # wraps to this many lines and is never cut inside them
 subtitle = { type = "type.subtext", colour = "colour.text_secondary" }
 leading = { size = "icon_mm.md", colour = "colour.text_secondary" }
 trailing = { size = "icon_mm.sm", colour = "colour.text_secondary" }
+divider = { border = "border_px.hairline", border_colour = "colour.outline" }   # the rule BETWEEN two rows, the top edge of the later one; never after the last row of a container (owner, 2026-11-17)
 [component.list_tile.variant.plain]
 [component.list_tile.size.one_line]
 container = { height = "control_mm.md" }
@@ -1830,7 +1986,7 @@ disabled = { container = { border = "border_px.hairline", border_colour = "colou
 parts = ["container", "input", "label", "helper", "focus_ring"]
 interactive = true
 [component.text_field.base]
-container = { radius = "radius_mm.sm", border = "border_px.hairline", border_colour = "colour.outline", pad_x = "spacing_mm.md", hit = "control_mm.md", height = "control_mm.md", motion = "micro.focus" }
+container = { radius = "radius_mm.sm", border = "border_px.hairline", border_colour = "colour.outline", pad_x = "spacing_mm.md", pad_y = "spacing_mm.xs", hit = "control_mm.md", height = "control_mm.md", motion = "micro.focus" }
 input = { type = "type.body", colour = "colour.text" }
 label = { type = "type.label", colour = "colour.text_secondary" }
 helper = { type = "type.caption", colour = "colour.text_secondary", ground = "colour.page" }
@@ -1912,6 +2068,31 @@ disabled = { ring = { border = "border_px.hairline", border_colour = "colour.tex
 [component.radio.tier.epaper]
 disabled = { ring = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, label = { opacity = "opacity_permille.opaque", colour = "colour.text_secondary" } }
 
+[component.touch_target]
+# The circle the touch calibration asks a stylus or a finger to land on (plan 0030 D2, D6): one lit at a time, the lit one the only one
+# drawn bright and glowing, the others waiting (rest) or already taken (disabled, dimmed). A drawing to aim at, not a control: nothing
+# in it takes a tap, so the screen reads the digitizer itself and the object has no hit area of its own.
+parts = ["ring", "dot", "focus_ring"]
+interactive = false
+[component.touch_target.base]
+ring = { size = "control_mm.md", radius = "radius_mm.pill", border = "border_px.regular", border_colour = "colour.outline", motion = "micro.select" }
+dot = { size = "spacing_mm.sm", radius = "radius_mm.pill", fill = "colour.outline" }
+[component.touch_target.variant.plain]
+[component.touch_target.size.md]
+[component.touch_target.state.rest]
+[component.touch_target.state.selected]
+ring = { border_colour = "colour.primary" }
+dot = { fill = "colour.primary" }
+[component.touch_target.state.focus]
+focus_ring = { colour = "colour.focus", stroke = "border_px.regular", offset = "spacing_mm.xs" }
+[component.touch_target.state.disabled]
+ring = { opacity = "opacity_permille.disabled" }
+dot = { opacity = "opacity_permille.disabled" }
+[component.touch_target.tier.grey]
+disabled = { ring = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, dot = { fill = "colour.text_secondary", opacity = "opacity_permille.opaque" } }
+[component.touch_target.tier.epaper]
+disabled = { ring = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, dot = { fill = "colour.text_secondary", opacity = "opacity_permille.opaque" } }
+
 [component.switch]
 parts = ["track", "knob", "focus_ring"]
 interactive = true
@@ -1941,7 +2122,9 @@ disabled = { track = { border = "border_px.none", border_colour = "colour.text_s
 parts = ["container", "segment", "label", "focus_ring"]
 interactive = true
 [component.segmented.base]
-container = { radius = "radius_mm.sm", border = "border_px.hairline", border_colour = "colour.outline", hit = "control_mm.sm", height = "control_mm.sm", motion = "micro.select" }
+# the container's frame is the control's outline for the resolver (state_distinct reads it); each cell also draws its own, so the cells
+# stand off the container's line by pad_x and pad_y (floor.border_clearance)
+container = { radius = "radius_mm.sm", border = "border_px.hairline", border_colour = "colour.outline", pad_x = "spacing_mm.xs", pad_y = "spacing_mm.xs", hit = "control_mm.sm", height = "control_mm.sm", motion = "micro.select" }
 segment = { min_width = "size_mm.touch_along", pad_x = "spacing_mm.md", border = "border_px.hairline", border_colour = "colour.outline" }
 label = { type = "type.label", colour = "colour.text" }
 [component.segmented.variant.plain]
@@ -1987,20 +2170,22 @@ icon = { colour = "colour.error" }
 [component.banner.state.rest]
 
 [component.toast]
-parts = ["container", "label", "action"]
+# hint: the words that tell a person the toast can be dismissed. A control inside a component is its own component with a focus state
+# (floor.control_part); this part is text.
+parts = ["container", "label", "hint"]
 interactive = false
 [component.toast.base]
 container = { radius = "radius_mm.sm", pad_x = "spacing_mm.lg", pad_y = "spacing_mm.md", gap = "spacing_mm.md", elevation = "elevation.3", motion = "micro.banner" }
 label = { type = "type.body" }
-action = { type = "type.label_lg" }
+hint = { type = "type.label_lg" }
 [component.toast.variant.neutral]
 container = { fill = "colour.inverse" }
 label = { colour = "colour.on_inverse" }
-action = { colour = "colour.on_inverse" }
+hint = { colour = "colour.on_inverse" }
 [component.toast.variant.error]
 container = { fill = "colour.error" }
 label = { colour = "colour.on_error" }
-action = { colour = "colour.on_error" }
+hint = { colour = "colour.on_error" }
 [component.toast.size.md]
 [component.toast.state.rest]
 
@@ -2023,15 +2208,16 @@ track = { height = "spacing_mm.sm" }
 [component.progress.state.rest]
 
 [component.top_bar]
-parts = ["container", "title", "action"]
+parts = ["container", "title"]
 interactive = false
 [component.top_bar.base]
 # height: one control, not a chrome band (the Metronome spent 104 px of a 720 px panel on "Tempo", 2026-10-13; a bar with no control is content-high)
 # gap: the bar's controls sit as a pair, a hairline's breath apart; the walks tap the code editor's Save and Run at the kit's
 # measured centres (host_ui, 219 PPI), which a wider gap moved (plan 0025 Part B final pass, 2026-11-15)
-container = { fill = "colour.surface", height = "control_mm.sm", pad_x = "spacing_mm.lg", gap = "spacing_mm.xs", border = "border_px.hairline", border_colour = "colour.outline_faint", elevation = "elevation.0" }
+container = { fill = "colour.surface", height = "control_mm.sm", pad_x = "spacing_mm.lg", pad_y = "spacing_mm.xs", gap = "spacing_mm.xs", border = "border_px.hairline", border_colour = "colour.outline_faint", elevation = "elevation.0" }
 title = { type = "type.title", colour = "colour.text" }
-action = { size = "icon_mm.md", colour = "colour.text" }
+# the bar's controls (the back chevron, an action) are icon_button's, not a part of this one: a part a person acts on is a component with
+# a focus state (floor.control_part)
 [component.top_bar.variant.plain]
 [component.top_bar.size.md]
 [component.top_bar.state.rest]
@@ -2042,7 +2228,8 @@ container = { fill = "colour.surface_high", elevation = "elevation.2" }
 parts = ["container", "item", "indicator", "icon", "label", "focus_ring"]
 interactive = true
 [component.nav_bar.base]
-container = { fill = "colour.page", height = "control_mm.lg", border = "border_px.hairline", border_colour = "colour.outline_faint", hit = "control_mm.lg", motion = "micro.select" }
+# pad_x, pad_y: the bar's buttons stand off its hairline (floor.border_clearance, PW-SH7 Clock, 2026-11-17); the hairline is the bar's top edge
+container = { fill = "colour.page", height = "control_mm.lg", border = "border_px.hairline", border_colour = "colour.outline_faint", pad_x = "spacing_mm.xs", pad_y = "spacing_mm.xs", hit = "control_mm.lg", motion = "micro.select" }
 item = { min_width = "control_mm.lg", gap = "spacing_mm.xs" }
 indicator = { radius = "radius_mm.sm", pad_x = "spacing_mm.md" }
 icon = { size = "icon_mm.md", colour = "colour.text_secondary" }
