@@ -64,6 +64,10 @@
 #include "vrx_light_standard.h"
 #include "vrx_resume.h"
 #include "vrx_screen_light.h"
+#include "vrx_level_keys.h"
+#if VRX_AUDIO
+#include <vrx_audio/vrx_audio.h>
+#endif
 #include "vrx_vt.h"
 
 // ─── app client ───────────────────────────────────────────────────────────
@@ -2568,6 +2572,9 @@ static void light_open(struct vrx_compositor *c) {
     struct vrx_screen_light_ops ops = { .read_level = light_read_level, .read_stored = light_read_stored,
                                         .write_stored = light_write_stored, .apply = light_apply, .ctx = c };
     vrx_screen_light_open(&c->light, &ops, mapped ? &c->bl_map : NULL, VRX_STD_LIGHT_FLOOR_PERMILLE);
+#if VRX_AUDIO
+    (void) vrx_audio_start(NULL, NULL, NULL);   // the volume keys ask the sound engine; nothing here listens to its changes (the kit's level display does)
+#endif
     // a screen fades where it can dim: a backlight always; a dim plane in frames, on the full tier only
     char tier[16] = "";
     FILE *f = fopen(MOTION_TIER_FILE, "re");
@@ -2739,10 +2746,48 @@ static void send_pointer(struct vrx_compositor *c, uint64_t time_ns, int32_t sx,
     send_input(c, &m);
 }
 
+// A key that moves a level (vrx plan 0037 D6), taken here before any app sees it: brightness steps the person's light by the standard's
+// [light] step (the light glides and stores once, as a slider's does), volume and mute ask the sound engine, which owns the volume (plan
+// 0039 D15) and answers every client, the kit's on-screen level included, through its WatchVolume. Volume keys are taken only in a build with
+// audio (VRX_AUDIO); elsewhere they are ordinary keys. Both edges of a taken key are taken, and a held one repeats here.
+static bool level_key(struct vrx_compositor *c, uint32_t key, bool press) {
+    switch (vrx_level_key_of(key)) {
+    case VRX_LEVEL_BRIGHTNESS_UP:
+    case VRX_LEVEL_BRIGHTNESS_DOWN:
+        if (!press || c->dim == DIM_NONE) return true;      // a screen that cannot dim has nothing to step
+        vrx_screen_light_set(&c->light, now_ms(),
+                             vrx_level_brightness_step(c->light.stored, key == 225 ? +1 : -1, VRX_STD_LIGHT_STEP_PERMILLE,
+                                                       VRX_STD_LIGHT_FLOOR_PERMILLE));
+        light_timer(c);
+        screen_report(c);
+        return true;
+#if VRX_AUDIO
+    case VRX_LEVEL_VOLUME_UP:
+    case VRX_LEVEL_VOLUME_DOWN:
+    case VRX_LEVEL_MUTE: {
+        if (!press) return true;
+        vrx_audio_volume_t v;
+        if (!vrx_audio_volume(&v)) return true;             // no engine, or no audio on this board: nothing to ask
+        if (vrx_level_key_of(key) == VRX_LEVEL_MUTE) {
+            (void) vrx_audio_set(-1, v.muted ? 0 : 1);
+        } else {
+            bool up = vrx_level_key_of(key) == VRX_LEVEL_VOLUME_UP;
+            // up while muted is asking to hear it
+            (void) vrx_audio_set(vrx_audio_stepped(v.level, up ? +1 : -1, VRX_STD_AUDIO_STEP_PERMILLE), up && v.muted ? 0 : -1);
+        }
+        return true;
+    }
+#endif
+    default:
+        return false;
+    }
+}
+
 static void repeat_fire(struct vrx_compositor *c) {
     uint64_t expirations;
     if (read(c->repeat_fd, &expirations, sizeof expirations) != sizeof expirations) return;
     if (!c->repeat_key) return;
+    if (level_key(c, c->repeat_key, true)) return;
     struct vrx_msg_input m = { .kind = VRX_INPUT_KEY };
     m.u.key = (struct vrx_input_key){ .time_ns = now_ns(), .keycode = c->repeat_key, .state = 2 };
     send_input(c, &m);
@@ -2836,6 +2881,11 @@ static void li_dispatch(struct vrx_compositor *c) {
             struct libinput_event_keyboard *k = libinput_event_get_keyboard_event(ev);
             uint32_t key = libinput_event_keyboard_get_key(k);
             bool down = libinput_event_keyboard_get_key_state(k) == LIBINPUT_KEY_STATE_PRESSED;
+            if (level_key(c, key, down)) {
+                if (down) repeat_arm(c, key);
+                else if (key == c->repeat_key) repeat_arm(c, 0);
+                break;
+            }
             struct vrx_msg_input m = { .kind = VRX_INPUT_KEY };
             m.u.key = (struct vrx_input_key){
                 .time_ns = libinput_event_keyboard_get_time_usec(k) * 1000,

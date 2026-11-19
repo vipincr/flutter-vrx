@@ -135,11 +135,42 @@ else()
   set(VRX_LIGHT_TARGET PkgConfig::VRX_LIGHT)
 endif()
 
+# libvrx-audio (vrx plan 0037, 0039 D15): the compositor's volume keys ask the sound engine (io.vrx.Sound), which owns the volume; this is
+# evrx-rt's vrx_audio, the same files the LVGL runtime builds. In an image with audio (the machine's `vrx_audio` feature, G097) the recipe
+# turns VRX_AUDIO on and the library is found by pkg-config (libvrx-audio: the recipe is owed); a host build names evrx-rt's
+# components/helpers/vrx_audio and varlink_wire with -DVRX_AUDIO_SOURCE_DIR and -DVRX_VARLINK_WIRE_SOURCE_DIR and gets the files built in. A
+# build without audio compiles none of it and the volume keys are ordinary keys.
+option(VRX_AUDIO "the build has audio: the volume keys ask the sound engine" OFF)
+set(VRX_AUDIO_SOURCE_DIR "" CACHE PATH "evrx-rt's components/helpers/vrx_audio, built in place of the installed libvrx-audio")
+set(VRX_VARLINK_WIRE_SOURCE_DIR "" CACHE PATH "evrx-rt's components/helpers/varlink_wire")
+set(VRX_AUDIO_TARGET "")
+if(VRX_AUDIO)
+  if(VRX_AUDIO_SOURCE_DIR AND VRX_VARLINK_WIRE_SOURCE_DIR)
+    file(WRITE ${CMAKE_BINARY_DIR}/vrx_audio_config/sdkconfig.h "#define CONFIG_VRX_UNIT_VRX_AUDIO 1\n")
+    add_library(vrx_audio STATIC
+      ${VRX_AUDIO_SOURCE_DIR}/src/audio_step.c
+      ${VRX_AUDIO_SOURCE_DIR}/chip/linux/audio_sound.c
+      ${VRX_VARLINK_WIRE_SOURCE_DIR}/chip/linux/varlink_wire.c
+    )
+    target_include_directories(vrx_audio PUBLIC ${VRX_AUDIO_SOURCE_DIR}/include ${VRX_VARLINK_WIRE_SOURCE_DIR}/include
+                                                 ${CMAKE_BINARY_DIR}/vrx_audio_config)
+    target_link_libraries(vrx_audio PUBLIC Threads::Threads)
+    set(VRX_AUDIO_TARGET vrx_audio)
+  else()
+    pkg_check_modules(VRX_AUDIO_PKG REQUIRED IMPORTED_TARGET vrx-audio)
+    set(VRX_AUDIO_TARGET PkgConfig::VRX_AUDIO_PKG)
+  endif()
+  add_compile_definitions(VRX_AUDIO=1)
+else()
+  add_compile_definitions(VRX_AUDIO=0)
+endif()
+
 # flutter-pi executable
 add_executable(
   flutter-pi
   src/main.c
   src/vrx_compositor.c
+  src/vrx_level_keys.c
   src/vrx_screen_light.c
   src/vrx_resume.c
   src/vrx_vt.c
@@ -512,6 +543,7 @@ target_link_libraries(
   flutter-pi PUBLIC
   flutterpi_module
   ${VRX_LIGHT_TARGET}
+  ${VRX_AUDIO_TARGET}
 )
 # vrx: the runtime's product name (plan 0005). The CMake target keeps
 # upstream's flutter-pi name for merge hygiene; the installed binary is

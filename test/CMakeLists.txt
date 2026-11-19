@@ -119,3 +119,18 @@ find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 add_test(NAME vrx_light_standard_header
     COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/scripts/ui-standard-light.py"
             "${VRX_LINUX_DIR}/flutter/vrx_kit/standard/vrx-ui-standard.toml" --check)
+
+# the keys that move a level (plan 0037 D6): which kernel codes are level keys, and the brightness step with its floor
+add_executable(vrx_level_keys_test
+    vrx_level_keys_test.c
+    ../src/vrx_level_keys.c
+)
+
+target_include_directories(vrx_level_keys_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_level_keys_test
+    Unity
+)
+
+add_test(vrx_level_keys_test vrx_level_keys_test)
