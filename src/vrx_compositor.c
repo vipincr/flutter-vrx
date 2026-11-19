@@ -853,6 +853,25 @@ static bool scene_modeset(struct vrx_compositor *c) {
     return true;
 }
 
+// The first applet frame is on the glass, said as vrx's units hear it:
+// first-frame in the unit's runtime directory (RuntimeDirectory=vrx-ui, so
+// /run/vrx-ui/first-frame), which vrx-boot-chime.path waits for. The LVGL
+// runtime writes the same file; one signal for both UIs. READY cannot say
+// it here: the applets that draw the first frame start only once
+// vrx-ui.service is active. Outside a unit nothing is said.
+static void say_first_frame(void) {
+    const char *dir = getenv("RUNTIME_DIRECTORY");
+    if (!dir || !*dir) return;
+    char path[512];
+    if (snprintf(path, sizeof path, "%s/first-frame", dir) >= (int)sizeof path) return;
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        fprintf(stderr, "[vrx-compositor] %s: %s\n", path, strerror(errno));
+        return;
+    }
+    fclose(f);
+}
+
 // Send the scene if something changed and nothing is in flight. Called by
 // everything that changes it; the flip event calls it again.
 static void scene_commit(struct vrx_compositor *c) {
@@ -919,7 +938,10 @@ static void scene_commit(struct vrx_compositor *c) {
         c->shell_queued.app = -1;
     }
     // the first frame is committed: the light comes up on it (a dim plane has no splash to hide)
-    if (first) screen_light(c, c->dim == DIM_BACKLIGHT ? VRX_STD_THROUGH_DARK_IN_MS : 0);
+    if (first) {
+        screen_light(c, c->dim == DIM_BACKLIGHT ? VRX_STD_THROUGH_DARK_IN_MS : 0);
+        say_first_frame();  // the boot chime's cue (vrx-boot-chime.path)
+    }
 }
 
 // The scene changed under the commit (the shell came or went, the chrome
