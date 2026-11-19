@@ -137,7 +137,7 @@ endif()
 
 # libvrx-audio (vrx plan 0037, 0039 D15): the compositor's volume keys ask the sound engine (io.vrx.Sound), which owns the volume; this is
 # evrx-rt's vrx_audio, the same files the LVGL runtime builds. In an image with audio (the machine's `vrx_audio` feature, G097) the recipe
-# turns VRX_AUDIO on and the library is found by pkg-config (libvrx-audio: the recipe is owed); a host build names evrx-rt's
+# turns VRX_AUDIO on and the library is found by pkg-config (meta-vrx's libvrx-audio, which exists only in such a build); a host build names evrx-rt's
 # components/helpers/vrx_audio and varlink_wire with -DVRX_AUDIO_SOURCE_DIR and -DVRX_VARLINK_WIRE_SOURCE_DIR and gets the files built in. A
 # build without audio compiles none of it and the volume keys are ordinary keys.
 option(VRX_AUDIO "the build has audio: the volume keys ask the sound engine" OFF)
