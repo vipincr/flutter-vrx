@@ -177,11 +177,19 @@ epaper = { outline = "border_px.thick" }
 # at opacity), in place of the ring the component states name; at 0.7 its brightest edge keeps the focus floors' 3:1
 # against a dark page. The light tier blurs less, since blur is LVGL's costliest software draw. grey and epaper: the
 # ring (glow = false), since a halo on four greys or one bit is a smudge.
+# The owner, 2026-11-21, on the PicoCalc: "the glow highlight is not visible, so it has to be something more prominent, like a
+# raised tile with glow". So focus is a raised tile on every tier, and the glow is one part of it:
+#   outline    a solid frame in the focus colour, drawn outside the control (a border_px row; never below `regular`). Every tier.
+#   elevation  the [elevation.N] level the focused control stands at: the glow's shadow falls dy_mm of that level below it, and
+#              on a tier with no glow a hard shadow of that offset in the focus colour is the raised edge, which a panel of four
+#              greys or one bit shows where a blurred one dithers away.
+#   lift_mm    the control rises this far (a translate up, drawn only). 0 where a move would cost a refresh (grey, epaper).
+# A brand's design.toml may override any of them; the floors on the focus colour (floor.*_focus) still hold.
 [focus]
-full = { glow = true, blur_mm = 1.2, spread_mm = 0.2, opacity = 0.7 }
-light = { glow = true, blur_mm = 0.8, spread_mm = 0.2, opacity = 0.7 }
-grey = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0 }
-epaper = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0 }
+full = { glow = true, blur_mm = 1.2, spread_mm = 0.2, opacity = 0.7, outline = "border_px.regular", elevation = 3, lift_mm = 0.4 }
+light = { glow = true, blur_mm = 0.8, spread_mm = 0.2, opacity = 0.7, outline = "border_px.regular", elevation = 2, lift_mm = 0.3 }
+grey = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0, outline = "border_px.thick", elevation = 2, lift_mm = 0 }
+epaper = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0, outline = "border_px.thick", elevation = 2, lift_mm = 0 }
 
 # --- gradients (plan 0025 D4) ----------------------------------------------------------------------------------------
 # A named gradient: its angle in degrees (0 runs left to right, 90 top to bottom), its stops (a slot, where it sits in
@@ -261,7 +269,7 @@ moments = ["boot_to_splash", "splash_to_ui", "screen_off", "screen_on", "power_o
 # What "resume" in the moments above means: a wake from suspend, or a restore from hibernation, shows the splash first. Before the
 # request goes, after the light is down, the UI draws the splash frame (the file /usr/share/vrx/splash/<W>x<H>-<FOURCC>.raw, the
 # panel's geometry, rows top to bottom, no header); on the wake the light rises to the splash and holds it until the three
-# essentials are back, or until essentials_max_ms: (1) vrxhost's first Facts after the wake (a fresh battery), (2) the UI's input
+# essentials are back, or until essentials_max_ms: (1) vrx-host's first Facts after the wake (a fresh battery), (2) the UI's input
 # readers hold their devices, (3) the wall clock comes from a source the board has. Then the UI goes through dark into its own
 # frame. After the bound the clock shows unknown until its source arrives. Both numbers are starting values, set on the bench:
 # essentials_max_ms is held by [floor.resume_wait]; splash_level_permille is the light's level for the splash, per mille of
@@ -349,6 +357,23 @@ max = 36
 count_min = 1
 count_max = 6
 what = "the chord as intervals over the root, ascending; an open voicing (root, fifth, ninth, tenth) leaves room between the notes"
+
+[sound.boot.then]
+kind = "progression"
+unit = "semitones above the root"
+min = 0
+max = 36
+count_min = 1
+count_max = 6
+chords_max = 3
+what = "the chords after the voicing, in order, each as intervals over the same root; each enters chord_s after the one before, the notes it shares with the chord before ring on; an empty list is one chord"
+
+[sound.boot.chord_s]
+kind = "number"
+unit = "s"
+min = 0.2
+max = 4.0
+what = "the time between one chord's entry and the next's (with no further chords it is not used)"
 
 [sound.boot.attack_s]
 kind = "number"
@@ -652,10 +677,11 @@ music        = "2669-266F 1D100-1D103 1D106-1D107 1D10B-1D10C 1D110 1D11E 1D121-
 
 # The panel densities the type scale has a rung for (scripts/lib/make_type_scale.py): a font set per density, chosen by the
 # preprocessor, so a board whose panel is not listed here does not compile. The list is the standard's, never read off board
-# folders, so a board lives in one project's tree and the runtime still draws for it. 179 is the Sharp Brain PW-SH7 (lvgl-vrx),
+# folders, so a board lives in one project's tree and the runtime still draws for it. 113 is the ClockworkPi PicoCalc on the
+# Luckfox Lyra (lvgl-vrx), 179 the Sharp Brain PW-SH7 (lvgl-vrx),
 # 187 the N6570-DK, 219 the reference e-paper panel (qemu_s3), 294 the 1280 x 720 colour panels (emu_p4, qemu_lcd).
 [type_scale]
-densities_ppi = [179, 187, 219, 294]
+densities_ppi = [113, 179, 187, 219, 294]
 
 # --- the type band (plan 0025 D15) ------------------------------------------------------------------------------------
 # Owner, 2026-11-15: "there has to be a built in upper and lower bounds for fonts, taking the median size as the one we have
@@ -708,10 +734,12 @@ wall = 2000
 handheld = 230
 desk = 700
 
-# A density's reference panel, its diagonal in mm (width x height pixels over the density): 179 the PW-SH7 (854 x 480), 187 the
+# A density's reference panel, its diagonal in mm (width x height pixels over the density): 113 the PicoCalc (320 x 320,
+# ClockworkPi's "4-inch": 101.6 mm, no active area published, so nominal until the glass is measured), 179 the PW-SH7 (854 x 480), 187 the
 # N6570-DK (800 x 480), 219 the reference e-paper (800 x 480), 294 the 720 x 1280 panels. make_type_scale.py --check holds every
 # board's own diagonal to its rung's class.
 [type_band.diagonal_mm]
+113 = 102
 179 = 139
 187 = 127
 219 = 108
@@ -1189,6 +1217,22 @@ page = "#121212"            # the dark page the colour boards already draw on
 # Grey classes. A grey panel draws a slot in the grey its class gives it, as 0xVV (r = g = b). grey4 and grey2 are authored
 # by slot class and then repaired against the pairs; grey32 follows the slot's tone and is repaired the same way. Levels of
 # grey4 are the band midpoints and ends of the quantiser (gray_quant_level: luminance >> 6); a first pass paints black below 128.
+# The terminal's sixteen ANSI colours (vrx plan 0043 D8), black red green yellow blue magenta cyan white, then their bright
+# forms, for each polarity. Fixed hues, not scheme slots: `ls` and vi colour by meaning, so red stays red in every scheme. The
+# default foreground and background are the scheme's text and page slots; ui_term holds every pair to the [floor]'s text
+# contrast against the cell's background when it draws, and maps them to greys (or ink and inverse) on a panel without colour.
+# Light's "white" is a mid grey: xterm's white on a near-white page is the one colour a light terminal cannot show.
+[terminal]
+min_contrast_x100 = 300     # a cell's text against its background, WCAG ratio x 100: 3:1, the floor a coloured run keeps
+light = [
+  "#1E2127", "#B3262E", "#1F7A33", "#8A5D00", "#1C5BB8", "#8A3FA0", "#0E6F7A", "#6B7280",
+  "#4B5563", "#D0343C", "#2A9445", "#A06D00", "#2B6FD6", "#A453BD", "#138894", "#9CA3AF",
+]
+dark = [
+  "#4A4F57", "#E06C75", "#98C379", "#E5C07B", "#61AFEF", "#C678DD", "#56B6C2", "#ABB2BF",
+  "#5C6370", "#FF7A85", "#B5E890", "#F0D399", "#7EC3FF", "#DA9BEF", "#6FD3DE", "#E6E9EF",
+]
+
 [grey4]
 surface = 0xFF
 text = 0x20

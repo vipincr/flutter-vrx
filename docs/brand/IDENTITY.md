@@ -71,7 +71,7 @@ fallback, for that panel alone. A colour panel draws `dark`, a greyscale one `mo
 
 The package holds each as `logo/{mark,wordmark}-<ground>.svg`; the device
 carries them in `/usr/share/vrx/brand` (package `vrx-brand`) beside
-`brand.json`, the facts the UIs and vrxhost read.
+`brand.json`, the facts the UIs and vrx-host read.
 
 ## Palette
 
