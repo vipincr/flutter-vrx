@@ -2743,7 +2743,19 @@ static void sleep_ack_fire(struct vrx_compositor *c) {
     sleep_release(c);
 }
 
+// The Menu key is the shell's: the drawer (VRX_MSG_MENU). Its press opens or closes it, and neither edge reaches an app, so no
+// app sees half a key.
+#define VRX_KEY_COMPOSE 127
+#define VRX_KEY_MENU 139
+static bool menu_key(struct vrx_compositor *c, const struct vrx_msg_input *m) {
+    if (m->kind != VRX_INPUT_KEY || (m->u.key.keycode != VRX_KEY_MENU && m->u.key.keycode != VRX_KEY_COMPOSE)) return false;
+    if (c->shell < 0 || !c->apps[c->shell].in_use) return false;
+    if (m->u.key.state == 1) client_send(c, c->apps[c->shell].fd, VRX_MSG_MENU, NULL, 0, -1);
+    return true;
+}
+
 static void send_input(struct vrx_compositor *c, const struct vrx_msg_input *m) {
+    if (menu_key(c, m)) return;
     int target = input_target(c, m);
     if (target < 0 || !c->apps[target].in_use) return;
     client_send(c, c->apps[target].fd, VRX_MSG_INPUT, m, sizeof *m, -1);

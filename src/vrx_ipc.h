@@ -155,6 +155,10 @@ enum vrx_msg_type {
     // no source of its own: the values are the kit's, from vrx-linux's vectors. Any registered app is heard (it can only end a
     // wait the bound ends anyway).
     VRX_MSG_RESUME_ESSENTIALS = 28,
+    // comp -> shell: the board's Menu key was pressed (KEY_MENU, or KEY_COMPOSE, a PC keyboard's menu key): the drawer opens,
+    // or closes when it is open. The key reaches no app. The strip is never a stop of a keyboard's focus; the drawer is the
+    // Menu key's, on every vrx UI (the owner, 2026-11-21: "there has to be a hotkey to pull the titlebar down"). No payload.
+    VRX_MSG_MENU = 29,
 };
 
 // Every message on the wire: fixed header, then a type-specific payload.
