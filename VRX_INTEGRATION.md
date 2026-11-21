@@ -1,7 +1,7 @@
 # flutter-vrx: integrating the app role (B2, B3)
 
-Status (2026-10-13): **B3: vrxhost launches, the compositor composites.**
-The compositor role launches nothing and decides no focus. vrxhost
+Status (2026-10-13): **B3: vrx-host launches, the compositor composites.**
+The compositor role launches nothing and decides no focus. vrx-host
 (vrx-linux, plan 0007 amendment C) starts each applet as the
 unprivileged vrx user, connects to the compositor's socket as the one
 controller (CONTROL, root only, checked by SO_PEERCRED) and names the
@@ -10,7 +10,7 @@ and exit (APP_STATE). The socket is root:vrx 0660. REGISTERED carries the
 panel's physical size, and the app's pixel ratio is (px per mm) /
 VRX_DP_PER_MM, the 160 dp/inch density vrx_kit's mm metrics are written
 in (1.77 on the 2.8" panel). Bench-proven on the CM4 + disp28a: a tap on
-the launcher's Clock tile reached vrxhost as vrx.nav.push, vrxhost started
+the launcher's Clock tile reached vrx-host as vrx.nav.push, vrx-host started
 clock and focused it, and the screen switched; pop, home, a killed app's
 restart and refocus all followed.
 
@@ -147,8 +147,8 @@ rule (`input_target`).
 - BUFFER fds must be read with recvmsg (SCM_RIGHTS) in client_readable —
   the current recv() path parses the header/payload but cannot receive
   descriptors; flagged in vrx_compositor.c.
-- B3 landed as above: launch, restart policy and focus live in vrxhost;
-  the launcher talks to vrxhost over its intent socket (vrx_kit's
+- B3 landed as above: launch, restart policy and focus live in vrx-host;
+  the launcher talks to vrx-host over its intent socket (vrx_kit's
   VrxHost), not a platform channel.
 - B4: suspend unfocused apps (FOCUS(0) is already sent), background
   buffer release, boot-to-first-frame measurement.

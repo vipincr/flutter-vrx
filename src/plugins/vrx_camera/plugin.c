@@ -5,7 +5,7 @@
  *
  * Why this lives in C and not in Dart: Dart's ResourceHandle offers no raw
  * descriptor number, so a Dart-side Open cannot hand a dmabuf to EGL. The
- * plugin runs in the applet's own process, so vrxhost, which knows a caller
+ * plugin runs in the applet's own process, so vrx-host, which knows a caller
  * by its cgroup, sees the applet's identity on the Open call.
  *
  * Flow of "open":
@@ -317,7 +317,7 @@ static int varlink_open_frames(char *code, size_t code_cap, char *message, size_
     fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0 || connect(fd, (struct sockaddr *) &addr, sizeof addr) != 0) {
         snprintf(code, code_cap, "unavailable");
-        snprintf(message, message_cap, "cannot reach vrxhost at %s: %s", path, strerror(errno));
+        snprintf(message, message_cap, "cannot reach vrx-host at %s: %s", path, strerror(errno));
         if (fd >= 0) {
             close(fd);
         }
@@ -327,7 +327,7 @@ static int varlink_open_frames(char *code, size_t code_cap, char *message, size_
     size_t n = vrx_camera_format_open_call("camerad", "frames", call, sizeof call);
     if (n == 0 || send(fd, call, n, MSG_NOSIGNAL) != (ssize_t) n) {
         snprintf(code, code_cap, "failed");
-        snprintf(message, message_cap, "could not send Open to vrxhost");
+        snprintf(message, message_cap, "could not send Open to vrx-host");
         close(fd);
         return -1;
     }
@@ -339,7 +339,7 @@ static int varlink_open_frames(char *code, size_t code_cap, char *message, size_
         struct pollfd p = { .fd = fd, .events = POLLIN };
         if (poll(&p, 1, OFFER_TIMEOUT_MS) <= 0) {
             snprintf(code, code_cap, "unavailable");
-            snprintf(message, message_cap, "vrxhost did not answer Open");
+            snprintf(message, message_cap, "vrx-host did not answer Open");
             close(fd);
             return -1;
         }
@@ -351,7 +351,7 @@ static int varlink_open_frames(char *code, size_t code_cap, char *message, size_
         ssize_t got = recvmsg(fd, &mh, MSG_CMSG_CLOEXEC);
         if (got <= 0) {
             snprintf(code, code_cap, "unavailable");
-            snprintf(message, message_cap, "vrxhost closed the connection");
+            snprintf(message, message_cap, "vrx-host closed the connection");
             close(fd);
             return -1;
         }
@@ -376,7 +376,7 @@ static int varlink_open_frames(char *code, size_t code_cap, char *message, size_
                 close(stream);
             }
             snprintf(code, code_cap, "failed");
-            snprintf(message, message_cap, "vrxhost reply too long");
+            snprintf(message, message_cap, "vrx-host reply too long");
             close(fd);
             return -1;
         }
@@ -404,7 +404,7 @@ static int varlink_open_frames(char *code, size_t code_cap, char *message, size_
         if (stream >= 0) {
             // the descriptor arrived ahead of the message end; keep reading
             // for the message but remember the fd by closing nothing: the
-            // vrxhost reply is one write, so this branch is not expected
+            // vrx-host reply is one write, so this branch is not expected
             close(stream);
             snprintf(code, code_cap, "failed");
             snprintf(message, message_cap, "split Open reply");

@@ -6,9 +6,9 @@
 // only sense vrx needs one: DRM master owning scanout and input, and
 // flipping KMS scanout to the focused app's latest presented dmabuf. There
 // is no Wayland, no X11, no protocol negotiation: the wire is vrx_ipc.h,
-// and only our own --app processes and vrxhost ever speak it.
+// and only our own --app processes and vrx-host ever speak it.
 //
-// The compositor launches nothing and decides no focus. vrxhost (plan 0007
+// The compositor launches nothing and decides no focus. vrx-host (plan 0007
 // amendment C) spawns the apps, connects here as the one controller
 // (VRX_MSG_CONTROL, root only), and names the focused app by pid; the
 // compositor reports each app's arrival and exit back to it. Until the
@@ -83,16 +83,16 @@
 struct app_client {
     bool in_use;        // slot occupied; slots never move (epoll holds them)
     int fd;
-    pid_t pid;          // SO_PEERCRED at accept: who vrxhost spawned
+    pid_t pid;          // SO_PEERCRED at accept: who vrx-host spawned
     uid_t uid;
     bool registered;
     uint64_t last_recv_ns;    // its previous frame's arrival (plan 0014 D5)
     uint64_t vblank_sent_ns;  // when it was last told the vblank phase (D6)
-    bool controller;    // this connection is vrxhost, not an app
+    bool controller;    // this connection is vrx-host, not an app
     bool no_chrome;     // asked for the whole screen: the shell steps aside
                         // while it is focused
     uint32_t region_top;  // its last SHELL_REGION: kept, since the shell
-    bool region_full;     // reports on its first frame and vrxhost may
+    bool region_full;     // reports on its first frame and vrx-host may
                           // name it after that
     bool shown;         // as the shell, its frame has been on the panel
     char id[sizeof(struct vrx_msg_register)];
@@ -125,7 +125,7 @@ struct frame {
 
 struct vrx_compositor {
     int drm_fd;
-    // the profiler's switch (plan 0014 D1, D5; vrxhost's VRX_MSG_PROFILING).
+    // the profiler's switch (plan 0014 D1, D5; vrx-host's VRX_MSG_PROFILING).
     // While on, every flip is recorded on ftrace's trace_marker: each
     // applet's arrival-to-screen time, the refreshes it skipped, drops by
     // cause, and input-to-screen latency (input sent -> the app's next
@@ -171,7 +171,7 @@ struct vrx_compositor {
     int repeat_fd;
     uint32_t repeat_key;       // 0 = none held
 
-    // screen power (plan 0010, plan 0023 D1): vrxhost decides when the
+    // screen power (plan 0010, plan 0023 D1): vrx-host decides when the
     // screen goes dark or lights (MSG_SCREEN) and how far it dims
     // (MSG_LIGHT_CAP); this executes it. The light itself (plan 0033) is
     // `light`: the person's brightness, per mille and perceived, the fade,
@@ -227,8 +227,8 @@ struct vrx_compositor {
     bool dark;                 // the screen is off
     struct vrx_msg_screen reported_screen;  // the last VRX_MSG_SCREEN sent
     bool reported_screen_valid;
-    int32_t power_off_left;    // vrxhost's last power-off countdown word, -1 = none
-    int power_off_dark;        // 0, or the countdown ran out: 1 = answer vrxhost when the light is down, 2 = answered (the light returns if vrxhost says the count is over)
+    int32_t power_off_left;    // vrx-host's last power-off countdown word, -1 = none
+    int power_off_dark;        // 0, or the countdown ran out: 1 = answer vrx-host when the light is down, 2 = answered (the light returns if vrx-host says the count is over)
     bool light_after_flip;     // waking: light once the newest frame is up
     // the system bus: PrepareForSleep, so apps hear the system sleep
     sd_bus *bus;
@@ -250,7 +250,7 @@ struct vrx_compositor {
     struct app_client apps[MAX_APPS];
     int focused;               // slot, -1 = none
 
-    // the shell (plan 0008 D10): vrxhost names it by pid; its frames go to
+    // the shell (plan 0008 D10): vrx-host names it by pid; its frames go to
     // an overlay plane above the focused app; input inside its region goes
     // to it. A touch belongs to whoever got its first contact.
     int shell;                 // slot, -1 = none
@@ -262,7 +262,7 @@ struct vrx_compositor {
     struct frame shell_queued, shell_pending;
     int touch_owner[16];       // slot a touch slot's contact went to, -1
     int pointer_owner;         // slot a held mouse button went to, -1
-    int controller;            // slot of vrxhost's connection, -1 = none
+    int controller;            // slot of vrx-host's connection, -1 = none
     pid_t want_focus;          // the controller's choice, 0 = none; may name
                                // an app that has not registered yet
 
@@ -1286,7 +1286,7 @@ static void on_page_flip(int fd, unsigned int seq, unsigned int sec,
         c->shell_pending.app = -1;
     }
     // the shell's first frame on its plane is the UI coming up, which
-    // vrxhost's update health waits on (vrx plan 0016 D6). The switch above
+    // vrx-host's update health waits on (vrx plan 0016 D6). The switch above
     // reports only the primary plane's app, so on 0.1.0122 the shell was
     // never reported and no slot could be kept (bench, 2026-10-16).
     if (c->shell >= 0 && !c->apps[c->shell].shown && c->kp_shell.id && chrome_shown(c) &&
@@ -1324,12 +1324,12 @@ static void drm_readable(struct vrx_compositor *c) {
 
 // The socket is root:vrx 0660: apps run as the unprivileged vrx user
 // (plan 0007 amendment B) and must be able to connect; nobody else can.
-// No vrx group means vrxhost is not installed, and then nothing would ever
+// No vrx group means vrx-host is not installed, and then nothing would ever
 // launch an app or pick a focus, so that is a startup failure, said once.
 static int sock_init(struct vrx_compositor *c) {
     struct group *gr = getgrnam(VRX_UI_SOCKET_GROUP);
     if (!gr) {
-        fprintf(stderr, "[vrx-compositor] no '%s' group: vrxhost (vrx-linux) is not installed, "
+        fprintf(stderr, "[vrx-compositor] no '%s' group: vrx-host (vrx-linux) is not installed, "
                         "and it is what launches apps and picks the focus\n", VRX_UI_SOCKET_GROUP);
         return -1;
     }
@@ -1391,8 +1391,8 @@ static void send_registered(struct vrx_compositor *c, struct app_client *a) {
     client_send(c, a->fd, VRX_MSG_REGISTERED, &r, sizeof r, -1);
 }
 
-// Tell vrxhost an app arrived (registered) or left. Silent without a
-// controller: vrxhost learns the current set when it connects.
+// Tell vrx-host an app arrived (registered) or left. Silent without a
+// controller: vrx-host learns the current set when it connects.
 static void report_app(struct vrx_compositor *c, const struct app_client *a, uint32_t state) {
     if (c->controller < 0) return;
     struct vrx_msg_app_state m = { .pid = a->pid, .state = state };
@@ -1488,7 +1488,7 @@ static void drop_client(struct vrx_compositor *c, int slot) {
     epoll_ctl(c->epoll_fd, EPOLL_CTL_DEL, a->fd, NULL);
     close(a->fd);
     if (a->controller) {
-        // the focus stays where vrxhost left it; a restarted vrxhost
+        // the focus stays where vrx-host left it; a restarted vrx-host
         // reconnects and re-sends it
         fprintf(stderr, "[vrx-compositor] controller (pid %d) gone\n", (int) a->pid);
         c->controller = -1;
@@ -1508,7 +1508,7 @@ static void drop_client(struct vrx_compositor *c, int slot) {
     }
     memset(a, 0, sizeof *a);
     a->fd = -1;
-    // what comes next on screen is vrxhost's decision (it sees the exit
+    // what comes next on screen is vrx-host's decision (it sees the exit
     // both here and as its child's status)
     if (c->focused == slot) {
         c->focused = -1;
@@ -1609,12 +1609,12 @@ static void client_handle(struct vrx_compositor *c, int slot,
         case VRX_MSG_SCREEN: {
             struct vrx_msg_screen *m = payload;
             if (h->length < sizeof *m) goto bad;
-            // vrxhost's word (plan 0023 D1): its idle chain, the lid, the
+            // vrx-host's word (plan 0023 D1): its idle chain, the lid, the
             // power key, a resume, a home app's On/Off
             if (m->on) {
-                display_on(c, "vrxhost");
+                display_on(c, "vrx-host");
             } else {
-                display_off(c, "vrxhost");
+                display_off(c, "vrx-host");
             }
             // the answer either way: what the screen is now
             screen_report(c);
@@ -1623,17 +1623,17 @@ static void client_handle(struct vrx_compositor *c, int slot,
         case VRX_MSG_POWER_OFF: {
             struct vrx_msg_power_off *m = payload;
             if (h->length < sizeof *m) goto bad;
-            // vrxhost's countdown: the shell shows it (the dialog is the
+            // vrx-host's countdown: the shell shows it (the dialog is the
             // design system's, drawn by the shell's UI), and a shell that
             // comes later is told what is still running
             if (m->secs_left == VRX_POWER_OFF_DARKEN) {
-                // through dark (plan 0033 D1): the light comes down, and vrxhost is told when it is
+                // through dark (plan 0033 D1): the light comes down, and vrx-host is told when it is
                 c->power_off_dark = 1;
                 light_go(c, false, VRX_STD_THROUGH_DARK_OUT_MS);
                 break;
             }
             if (c->power_off_dark) {
-                // vrxhost did not power off (logind refused): the light comes back
+                // vrx-host did not power off (logind refused): the light comes back
                 c->power_off_dark = 0;
                 screen_light(c, VRX_STD_THROUGH_DARK_IN_MS);
             }
@@ -1724,7 +1724,7 @@ static void client_handle(struct vrx_compositor *c, int slot,
             if (h->length < sizeof *m) goto bad;
             a->region_top = m->top > c->height ? c->height : m->top;
             a->region_full = m->full != 0;
-            // the shell-to-be's region waits for vrxhost to name it
+            // the shell-to-be's region waits for vrx-host to name it
             if (slot != c->shell) break;
             bool changed = a->region_top != c->shell_top;
             c->shell_top = a->region_top;
@@ -2017,7 +2017,7 @@ static int input_target(struct vrx_compositor *c, const struct vrx_msg_input *m)
 }
 
 // ── screen power (plan 0010, plan 0023 D1) and the light (plan 0033) ─────
-// vrxhost decides; the compositor executes. vrxhost's idle chain (dim,
+// vrx-host decides; the compositor executes. vrx-host's idle chain (dim,
 // screen off, sleep, deep sleep, from the last input it reads on evdev)
 // sends MSG_SCREEN to turn the light to 0 and the connector to DPMS off,
 // or both back on, and MSG_LIGHT_CAP to dim (0: the floor) or to cap the
@@ -2240,7 +2240,7 @@ static void light_settled(struct vrx_compositor *c) {
     }
     if (c->power_off_dark == 1 && c->controller >= 0) {
         c->power_off_dark = 2;
-        // the light is down for vrxhost's power off: the answer it waits for (the one Power off now gives)
+        // the light is down for vrx-host's power off: the answer it waits for (the one Power off now gives)
         struct vrx_msg_power_off_answer m = { .now = 1 };
         client_send(c, c->apps[c->controller].fd, VRX_MSG_POWER_OFF_ANSWER, &m, sizeof m, -1);
     }
@@ -2479,7 +2479,7 @@ static bool conf_value(const char *path, const char *key, char *out, size_t cap)
 
 // What this screen can do, for the kit: whether a brightness slider means
 // anything here, and what input is present. What the board's power offers
-// (sleep, deep sleep, Power off) is vrxhost's (io.vrx.Host.PowerSettings).
+// (sleep, deep sleep, Power off) is vrx-host's (io.vrx.Host.PowerSettings).
 // Written at start and whenever an input device comes or goes.
 static void screen_facts(const struct vrx_compositor *c) {
     static const char *names[] = { "none", "backlight", "alpha" };

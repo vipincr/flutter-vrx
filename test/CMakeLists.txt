@@ -51,7 +51,7 @@ target_link_libraries(
 
 add_test(vrx_vt_test vrx_vt_test)
 
-# the power-off countdown's wire: numbers and sizes vrxhost encodes
+# the power-off countdown's wire: numbers and sizes vrx-host encodes
 add_executable(vrx_ipc_power_off_wire_test
     vrx_ipc_power_off_wire_test.c
 )

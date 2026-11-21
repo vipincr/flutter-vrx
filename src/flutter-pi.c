@@ -2077,7 +2077,7 @@ static void vrx_on_back(void *userdata) {
     platch_call_json("vrx/chrome", "back", &(struct json_value){ .type = kJsonNull }, NULL, NULL);
 }
 
-// vrxhost's power-off countdown, for the shell (vrx_ipc.h VRX_MSG_POWER_OFF):
+// vrx-host's power-off countdown, for the shell (vrx_ipc.h VRX_MSG_POWER_OFF):
 // the shell's Dart draws the dialog. Before the engine runs there is no one
 // to tell; the compositor sends the countdown again if it is still running.
 static void vrx_on_power_off(int32_t secs_left, void *userdata) {
@@ -2100,7 +2100,7 @@ static void vrx_on_vblank(uint64_t flip_ns, uint64_t period_ns, void *userdata) 
 }
 
 // ── the semantics tree for walks (plan 0014 D8) ─────────────────────────
-// While the compositor asks (VRX_MSG_SEMANTICS, from vrxhost's
+// While the compositor asks (VRX_MSG_SEMANTICS, from vrx-host's
 // io.vrx.Host.Semantics), the engine builds the semantics tree and hands
 // it over in update_semantics_callback2 batches. The app keeps every node,
 // and after each batch sends the compositor the whole tree as JSON in a
@@ -2510,8 +2510,8 @@ static int on_vrx_ipc_ready(sd_event_source *s, int fd, uint32_t revents, void *
     };
     if ((revents & (EPOLLHUP | EPOLLERR)) || !vrx_app_client_dispatch(vrx_app.client, &cbs)) {
         // the compositor went away or told us to stop: an app has nothing to
-        // show without it, so exit and let vrxhost decide. Non-zero, because
-        // a clean exit means the app finished and vrxhost does not restart it.
+        // show without it, so exit and let vrx-host decide. Non-zero, because
+        // a clean exit means the app finished and vrx-host does not restart it.
         // At once: the engine's teardown with its window's buffers bound to a
         // dead socket segfaulted in every app on the bench (2026-10-13), and
         // an app has nothing to save here (Dart is not told of a shutdown).

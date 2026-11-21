@@ -4,7 +4,7 @@
 //
 // The wire between `flutter-vrx --compositor` (DRM master, input owner)
 // and each `flutter-vrx --app` process (own UI thread, own engine, renders
-// into a dmabuf it hands over), plus vrxhost as the one controller that
+// into a dmabuf it hands over), plus vrx-host as the one controller that
 // names the focused app (plan 0007 amendment C). One unix socket at
 // VRX_UI_SOCKET of type SOCK_SEQPACKET: every send is one message and every
 // recvmsg returns exactly one, so neither side frames or buffers (a stream
@@ -15,7 +15,7 @@
 // The socket is root:VRX_UI_SOCKET_GROUP 0660, the group apps run under.
 // A connection's first message makes it an app (REGISTER) or the controller
 // (CONTROL, accepted from root only); the compositor identifies both by
-// SO_PEERCRED, so the pid vrxhost spawned is the pid it focuses.
+// SO_PEERCRED, so the pid vrx-host spawned is the pid it focuses.
 //
 // v1 is deliberately small: register, present, focus, input, close. The
 // compositor shows exactly one fullscreen app (the focused one) by flipping
@@ -57,16 +57,16 @@ enum vrx_msg_type {
     // this arrives the app must not reuse the buffer, or it draws into the
     // frame on screen.
     VRX_MSG_RELEASE = 8,
-    // vrxhost -> comp, first message: I am the controller. No payload.
+    // vrx-host -> comp, first message: I am the controller. No payload.
     VRX_MSG_CONTROL = 9,
-    // vrxhost -> comp: focus the app with this pid (0 = none). An app that
+    // vrx-host -> comp: focus the app with this pid (0 = none). An app that
     // has not registered yet takes the focus when it does.
     VRX_MSG_SET_FOCUS = 10,
-    // comp -> vrxhost: an app disconnected (state 0), registered (1), or
+    // comp -> vrx-host: an app disconnected (state 0), registered (1), or
     // had its first frame put on screen (2: what "the UI is up" means).
     // On CONTROL the compositor reports every app already registered.
     VRX_MSG_APP_STATE = 11,
-    // vrxhost -> comp: the app with this pid is the shell (0 = none). Its
+    // vrx-host -> comp: the app with this pid is the shell (0 = none). Its
     // frames go to an overlay plane above the focused app, which no app
     // can cover (plan 0008 D10); it is never focused.
     VRX_MSG_SET_SHELL = 12,
@@ -89,18 +89,18 @@ enum vrx_msg_type {
     // REGISTER too while it is off. The app stops drawing while it is off
     // (Flutter: AppLifecycleState.hidden, plan 0010 D4).
     VRX_MSG_DISPLAY = 17,
-    // vrxhost -> comp: cap the screen's brightness at `permille` of the
+    // vrx-host -> comp: cap the screen's brightness at `permille` of the
     // range above the floor (1000 = no cap) without touching the stored
-    // setting: vrxhost's dim step (0, the floor) and its low-power mode
+    // setting: vrx-host's dim step (0, the floor) and its low-power mode
     // (the profile's `lowpower light`), plan 0023 D1, D6. The decision is
-    // vrxhost's; the compositor executes it.
+    // vrx-host's; the compositor executes it.
     VRX_MSG_LIGHT_CAP = 18,
     // comp -> app: the system is about to sleep (sleeping = 1) or woke (0),
     // from logind's PrepareForSleep, which the compositor delays by up to
     // a second for this (plan 0012 D14). The app saves what it must
     // (Flutter: AppLifecycleState.paused).
     VRX_MSG_SLEEP = 19,
-    // vrxhost -> comp: the profiler's switch (on = 1/0, plan 0014 D1, D5).
+    // vrx-host -> comp: the profiler's switch (on = 1/0, plan 0014 D1, D5).
     // While on, the compositor writes its flip record to ftrace's
     // trace_marker: per-frame spans, drops by cause, input-to-screen.
     VRX_MSG_PROFILING = 20,
@@ -110,7 +110,7 @@ enum vrx_msg_type {
     // the next, where it used the engine's timer-based guess. Sent on
     // focus and then at most once a second while the app draws.
     VRX_MSG_VBLANK = 21,
-    // vrxhost -> comp -> every app: build the semantics tree (on = 1) or
+    // vrx-host -> comp -> every app: build the semantics tree (on = 1) or
     // stop (0) (plan 0014 D8). Walks find controls by label while it is
     // on; the tree costs a build pass per frame, so timing runs keep it
     // off.
@@ -119,18 +119,18 @@ enum vrx_msg_type {
     // riding the message), written by the compositor to
     // /run/vrx-ui/semantics/<app id>.json for the walk driver.
     VRX_MSG_SEMANTICS_TREE = 23,
-    // vrxhost -> comp: turn the screen on (on = 1) or off (0): vrxhost's
+    // vrx-host -> comp: turn the screen on (on = 1) or off (0): vrx-host's
     // idle chain, the lid, the power key, a resume, a home app's On/Off
     // through Matter (vrx plans 0015 D12, 0023 D1). The compositor keeps
     // no idle timer of its own; it executes.
-    // comp -> vrxhost: the screen went on or off, or its brightness moved
+    // comp -> vrx-host: the screen went on or off, or its brightness moved
     // (the person's brightness, per mille and perceived, 0-1000, the unit of
     // the light everywhere; VRX_BRIGHTNESS_CANNOT_DIM where it cannot dim);
     // sent on CONTROL too. vrx-linux's vectors/screen-wire.json is the one
     // definition of the word, and test/vrx_ipc_screen_wire_test.c holds
     // these numbers to it.
     VRX_MSG_SCREEN = 24,
-    // vrxhost -> comp -> the shell: the power-off countdown (vrx-linux's
+    // vrx-host -> comp -> the shell: the power-off countdown (vrx-linux's
     // poweroff.rs). A person's power off (the power key held, the drawer's
     // button) counts down before it happens; the shell shows the design
     // system's dialog "Shutting down in N" with Cancel and Power off now.
@@ -139,7 +139,7 @@ enum vrx_msg_type {
     // (re)appears. -2 (VRX_POWER_OFF_DARKEN) is the countdown out with no
     // tap: see below.
     VRX_MSG_POWER_OFF = 25,
-    // shell -> comp -> vrxhost: the dialog's answer, 0 Cancel (the board
+    // shell -> comp -> vrx-host: the dialog's answer, 0 Cancel (the board
     // stays on), 1 Power off now.
     VRX_MSG_POWER_OFF_ANSWER = 26,
     // app -> comp: set the person's brightness (vrx plan 0033 D4), per mille,
@@ -264,13 +264,13 @@ struct vrx_msg_semantics {
 
 struct vrx_msg_screen {
     uint32_t on;          // 0/1
-    int32_t brightness;   // comp -> vrxhost only: 0-1000 per mille, perceived; VRX_BRIGHTNESS_CANNOT_DIM
+    int32_t brightness;   // comp -> vrx-host only: 0-1000 per mille, perceived; VRX_BRIGHTNESS_CANNOT_DIM
 };
 
 // struct vrx_msg_power_off's secs_left words below zero
 #define VRX_POWER_OFF_CLOSED (-1)  // the countdown is over: close the dialog
 // The countdown ran out with no tap: the compositor takes the light down (the through-dark dip) and answers
-// VRX_MSG_POWER_OFF_ANSWER now = 1 once it is dark; vrxhost powers off on that or after its own bound. Not
+// VRX_MSG_POWER_OFF_ANSWER now = 1 once it is dark; vrx-host powers off on that or after its own bound. Not
 // forwarded to the shell, and not remembered: it is an order, not a count.
 #define VRX_POWER_OFF_DARKEN (-2)
 
