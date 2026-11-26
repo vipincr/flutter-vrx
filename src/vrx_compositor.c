@@ -68,6 +68,7 @@
 #include "vrx_screen_light.h"
 #include "vrx_host_call.h"
 #include "vrx_ipc_send.h"
+#include "vrx_display_conf.h"
 #include "vrx_level_keys.h"
 #if VRX_AUDIO
 #include <vrx_audio/vrx_audio.h>
@@ -552,8 +553,22 @@ static int kms_init(struct vrx_compositor *c, const char *device) {
     c->period_ns = mode_period_ns(&c->mode);
     c->width = c->mode.hdisplay;
     c->height = c->mode.vdisplay;
-    c->width_mm = conn->mmWidth;
-    c->height_mm = conn->mmHeight;
+    // The physical size apps are told comes from the density the image resolved (the declared panel, then a plausible EDID, then
+    // 96: /run/vrx/display.conf, vrx plan 0047 B4), so every app derives the same pixel ratio and none trusts a connector that says
+    // 340x0 mm. The connector's own size is used only when that file is absent.
+    {
+        const char *conf = getenv("VRX_DISPLAY_CONF");
+        double ppi = 0;
+        if (vrx_display_conf_ppi(conf && *conf ? conf : VRX_DISPLAY_CONF_PATH, &ppi)) {
+            c->width_mm = vrx_display_mm(c->width, ppi);
+            c->height_mm = vrx_display_mm(c->height, ppi);
+            fprintf(stderr, "[vrx-compositor] density %.1f ppi from %s\n", ppi, conf && *conf ? conf : VRX_DISPLAY_CONF_PATH);
+        } else {
+            c->width_mm = conn->mmWidth;
+            c->height_mm = conn->mmHeight;
+            fprintf(stderr, "[vrx-compositor] no density file: the connector's own size is used\n");
+        }
+    }
 
     // The CRTC: the one the firmware already drives this output with,
     // else the first the output's encoders can reach (an HDMI port and

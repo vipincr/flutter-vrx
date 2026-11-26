@@ -175,6 +175,7 @@ add_executable(
   src/vrx_host_call.c
   src/vrx_ipc_send.c
   src/vrx_level_keys.c
+  src/vrx_display_conf.c
   src/vrx_screen_light.c
   src/vrx_dim_plane.c
   src/vrx_resume.c

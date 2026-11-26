@@ -179,6 +179,22 @@ target_link_libraries(
 
 add_test(vrx_level_keys_test vrx_level_keys_test)
 
+# the density file the compositor reads (plan 0047 B4): the ppi the image resolved and the millimetres every app is told
+add_executable(vrx_display_conf_test
+    vrx_display_conf_test.c
+    ../src/vrx_display_conf.c
+)
+
+target_include_directories(vrx_display_conf_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_display_conf_test
+    Unity
+    m
+)
+
+add_test(vrx_display_conf_test vrx_display_conf_test)
+
 # the call a key makes on vrx-host (plan 0048 D4): the request it sends and how it reads the answer, over a socket pair
 add_executable(vrx_host_call_test
     vrx_host_call_test.c
