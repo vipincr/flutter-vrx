@@ -134,3 +134,19 @@ target_link_libraries(
 )
 
 add_test(vrx_level_keys_test vrx_level_keys_test)
+
+# the call a key makes on vrx-host (plan 0048 D4): the request it sends and how it reads the answer, over a socket pair
+add_executable(vrx_host_call_test
+    vrx_host_call_test.c
+    ../src/vrx_host_call.c
+)
+
+target_include_directories(vrx_host_call_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_host_call_test
+    Unity
+    Threads::Threads
+)
+
+add_test(vrx_host_call_test vrx_host_call_test)

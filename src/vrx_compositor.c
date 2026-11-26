@@ -64,6 +64,7 @@
 #include "vrx_light_standard.h"
 #include "vrx_resume.h"
 #include "vrx_screen_light.h"
+#include "vrx_host_call.h"
 #include "vrx_level_keys.h"
 #if VRX_AUDIO
 #include <vrx_audio/vrx_audio.h>
@@ -2780,12 +2781,17 @@ static void send_pointer(struct vrx_compositor *c, uint64_t time_ns, int32_t sx,
     send_input(c, &m);
 }
 
+// Print Screen (KEY_SYSRQ, vrx plan 0048 D5) is taken here too, with the level keys: it asks vrx-host for a screenshot, whose toast the
+// shell draws, and no app sees it.
 // A key that moves a level (vrx plan 0037 D6), taken here before any app sees it: brightness steps the person's light by the standard's
 // [light] step (the light glides and stores once, as a slider's does), volume and mute ask the sound engine, which owns the volume (plan
 // 0039 D15) and answers every client, the kit's on-screen level included, through its WatchVolume. Volume keys are taken only in a build with
 // audio (VRX_AUDIO); elsewhere they are ordinary keys. Both edges of a taken key are taken, and a held one repeats here.
 static bool level_key(struct vrx_compositor *c, uint32_t key, bool press) {
     switch (vrx_level_key_of(key)) {
+    case VRX_LEVEL_SCREENSHOT:
+        if (press) vrx_host_screenshot();
+        return true;
     case VRX_LEVEL_BRIGHTNESS_UP:
     case VRX_LEVEL_BRIGHTNESS_DOWN:
         if (!press || c->dim == DIM_NONE) return true;      // a screen that cannot dim has nothing to step
@@ -2916,8 +2922,8 @@ static void li_dispatch(struct vrx_compositor *c) {
             uint32_t key = libinput_event_keyboard_get_key(k);
             bool down = libinput_event_keyboard_get_key_state(k) == LIBINPUT_KEY_STATE_PRESSED;
             if (level_key(c, key, down)) {
-                if (down) repeat_arm(c, key);
-                else if (key == c->repeat_key) repeat_arm(c, 0);
+                if (down && vrx_level_key_repeats(vrx_level_key_of(key))) repeat_arm(c, key);
+                else if (!down && key == c->repeat_key) repeat_arm(c, 0);
                 break;
             }
             struct vrx_msg_input m = { .kind = VRX_INPUT_KEY };

@@ -170,6 +170,7 @@ add_executable(
   flutter-pi
   src/main.c
   src/vrx_compositor.c
+  src/vrx_host_call.c
   src/vrx_level_keys.c
   src/vrx_screen_light.c
   src/vrx_resume.c
