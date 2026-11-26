@@ -124,6 +124,7 @@ none = 0              # no frame: a control that takes no tap (a disabled key) s
 # wraps, and the row or control grows to hold it.
 [line_count]
 row_title = 3         # a list row's title: a long identifier in the UI face needs three lines on the 2.8" panel
+toast_label = 2       # a toast's words: a file name on a 480 px panel takes a second line; a toast has no control to reveal a cut, so it is never ellipsized
 
 # --- elevation (plan 0025 D4) ----------------------------------------------------------------------------------------
 # How far a surface stands off the one below it, and what each display can draw of that. full: a shadow in the shadow slot
@@ -256,8 +257,13 @@ spring = "springs.expressive.spatial"         # a floating thing, which may over
 # restarts the time; on the still tier it appears and goes in one paint. A starting value (a person glancing at a level wants a second
 # and a half, no source gives one), set on the bench; [floor.osd_wait] caps it.
 
+# A toast (plan 0048 D4, [component.toast]) stays up toast_ms after it shows: long enough to read a file name ("Saved
+# vrx-20261126-152700.png"), longer than a level's glance. A starting value, no source gives one; set on the bench;
+# [floor.toast_wait] caps it. On the still tier it appears and goes in one paint, as the level does.
+
 [transition]
 osd_ms = 1500
+toast_ms = 2500
 
 [transition.through_dark]
 out_ms = 150
@@ -324,23 +330,37 @@ step = 62
 # Sound is a design token like colour and motion. This table is the SCHEMA: what a sound is made of, the unit of each part and the
 # range a brand may set it in. The VALUES are the identity package's, in brand.toml under [sound.boot] (vrx's own package carries
 # the baseline, a client's its own): `vrx-brand check` holds them to this table and `vrx-brand chime` renders them, at build time
-# on the host, through octiva's pad voice (octiva-chime) into the WAV the image plays at boot. A device never synthesises the chime.
+# on the host, through the octiva voice it names (octiva-chime) into the WAV the image plays at boot. A device never synthesises the
+# chime.
 # A design.toml cannot touch this table (it is frozen with the other contracts); a brand's sound is brand.toml's.
 #
-# [sound.boot] is the startup chord, the one sound the system makes of its own accord. It is a pad: a voicing (semitones above a
-# root) whose notes enter `stagger_s` apart, each a few slightly detuned partials with a slow raised attack, held, released, and
-# sent through a room whose tail rings after the last note. Room for [sound.notify], [sound.alert] and [sound.key] later, each its
-# own table of rows in this shape. Each row is {kind, unit, min, max, what}:
+# [sound.boot] is the startup chord, the one sound the system makes of its own accord: a voicing (semitones above a root), and
+# perhaps further chords, whose notes enter `stagger_s` apart on a voice, held, released, and sent through a room whose tail
+# rings after the last note. The voice is octiva's pad (detuned partials under a slow raised attack) or its grand piano (the
+# partials of a measured Steinway struck by a hammer, ringing down their own double decay; octiva plan pure-rust-and-piano).
+# Rows that shape one voice say so (`for`), and a package sets no row for a voice it does not use. Room for [sound.notify],
+# [sound.alert] and [sound.key] later, each its own table of rows in this shape. Each row is {kind, unit, min, max, what}, or
+# for a choice {kind, unit, values, default, what}, and any row may carry `for`:
 #   kind "note"       a MIDI note (a number, or a name such as D3 or F#4; C4 = 60), min and max in MIDI numbers
 #   kind "intervals"  a list of whole semitone counts above the root, strictly ascending, count_min..count_max long, each min..max
 #   kind "number"     a number min..max in the row's unit
-# [sound.limits] holds what no single row can: boot_total_s_max bounds the chime's length, (n-1) * stagger_s + hold_s + release_s
-# + tail_s (the last onset, the hold, the release and the room's tail), because a chime that runs long delays nothing but is
+#   kind "choice"     one of `values` (strings); a package that leaves it out has `default`
+#   for = [...]       the values of the table's `voice` row this row shapes (absent: every voice)
+# [sound.limits] holds what no single row can: boot_total_s_max bounds the chime's length, the chords' entries plus (n-1) *
+# stagger_s + hold_s + the voice's release (release_s for the pad, damper_ms for the piano) + tail_s (the last onset, the hold,
+# the release and the room's tail), because a chime that runs long delays nothing but is
 # resented the third morning. The loudness is a level in LUFS (ITU-R BS.1770 integrated, both channels); octiva refuses a level
 # whose peak would pass -1 dBFS rather than clip, and a level over -14 LUFS is not a chime.
 
 [sound.limits]
 boot_total_s_max = 6.0
+
+[sound.boot.voice]
+kind = "choice"
+unit = "voice"
+values = ["pad", "piano"]
+default = "pad"
+what = "octiva's voice for the chord: the pad's slow swell, or the grand piano struck"
 
 [sound.boot.root]
 kind = "note"
@@ -366,7 +386,7 @@ max = 36
 count_min = 1
 count_max = 6
 chords_max = 3
-what = "the chords after the voicing, in order, each as intervals over the same root; each enters chord_s after the one before, the notes it shares with the chord before ring on; an empty list is one chord"
+what = "the chords after the voicing, in order, each as intervals over the same root; each enters chord_s after the one before; on the pad the notes it shares with the chord before ring on, the piano strikes every note again; an empty list is one chord"
 
 [sound.boot.chord_s]
 kind = "number"
@@ -381,6 +401,7 @@ unit = "s"
 min = 0.0
 max = 4.0
 what = "each note's rise to full level; slow is what makes a pad"
+for = ["pad"]
 
 [sound.boot.release_s]
 kind = "number"
@@ -388,13 +409,14 @@ unit = "s"
 min = 0.1
 max = 6.0
 what = "each note's fall to silence after its hold"
+for = ["pad"]
 
 [sound.boot.detune_cents]
 kind = "number"
 unit = "cents"
 min = 0.0
 max = 30.0
-what = "how far each note's detuned partials sit from pitch; the slow beating between them is the shimmer"
+what = "how far each note's detuned copies (the pad's partials, the piano's unison strings) sit from pitch; the slow beating between them is the shimmer"
 
 [sound.boot.brightness]
 kind = "number"
@@ -402,6 +424,31 @@ unit = "0..1"
 min = 0.0
 max = 1.0
 what = "how much of the upper harmonics each note carries"
+for = ["pad"]
+
+[sound.boot.hardness]
+kind = "number"
+unit = "dynamics"
+min = -1.0
+max = 2.0
+what = "the hammer: 0 is the piano as measured (its spectrum by velocity), 1 one dynamic brighter, -1 one darker"
+for = ["piano"]
+
+[sound.boot.decay]
+kind = "number"
+unit = "x measured"
+min = 0.2
+max = 3.0
+what = "scales every measured decay time: below 1 the strings ring less, above more"
+for = ["piano"]
+
+[sound.boot.damper_ms]
+kind = "number"
+unit = "ms"
+min = 10.0
+max = 1000.0
+what = "how long the dampers take to silence the chord when it is released"
+for = ["piano"]
 
 [sound.boot.stagger_s]
 kind = "number"
@@ -1069,6 +1116,13 @@ paths = ["transition.osd_ms"]
 max_ms = 3000
 catches = "a level display that stays over the content: it hides what a person is reading for longer than a glance needs"
 source = "plan 0037 D5 (the OSD ends at its time bound); the cap is a starting value, set on the bench with the 1500 ms bound"
+
+[floor.toast_wait]
+kind = "bound"
+paths = ["transition.toast_ms"]
+max_ms = 5000
+catches = "a toast that stays over the content: it hides what a person is reading for longer than a message needs"
+source = "plan 0048 D4 (a toast ends at its time bound); the cap is a starting value, set on the bench with the 2500 ms bound"
 
 [floor.focus_on_fill]
 kind = "focus"
@@ -2128,6 +2182,10 @@ body = { type = "type.body", colour = "colour.text" }
 container = { fill = "colour.surface", elevation = "elevation.1" }
 [component.card.variant.filled]
 container = { fill = "colour.surface_high", elevation = "elevation.0" }
+[component.card.variant.muted]
+# the quietest card (vrx plan 0048 L7): a card that is one of several and must not outweigh the one in front, as the carousel's neighbours are;
+# the surface itself, no lift, no line (outlined and filled each add a weight a row of neighbours would carry)
+container = { fill = "colour.surface", elevation = "elevation.0" }
 [component.card.variant.outlined]
 container = { border = "border_px.hairline", border_colour = "colour.outline_faint", elevation = "elevation.0" }
 [component.card.size.md]
@@ -2362,7 +2420,7 @@ parts = ["container", "label", "hint"]
 interactive = false
 [component.toast.base]
 container = { radius = "radius_mm.sm", pad_x = "spacing_mm.lg", pad_y = "spacing_mm.md", gap = "spacing_mm.md", elevation = "elevation.3", motion = "micro.banner" }
-label = { type = "type.body" }
+label = { type = "type.body", lines = "line_count.toast_label" }   # wraps within the toast's max width, at most this many lines, never ellipsized
 hint = { type = "type.label_lg" }
 [component.toast.variant.neutral]
 container = { fill = "colour.inverse" }
@@ -2482,8 +2540,8 @@ disabled = { track = { border = "border_px.hairline", border_colour = "colour.te
 [component.level_osd]
 # The on-screen level (plan 0037 D5): what a key press or a change made away from the drawer shows, for [transition] osd_ms, over the
 # content, centred low on the screen (the window manager's overlay layer, so it covers an applet and never the drawer). A glyph
-# names what moved (the sun for the light, the speaker for sound, the speaker struck through for mute) and the bar is the level, per
-# mille. It is a system overlay that never takes focus or input: it is not interactive, has no focus state, no focus stop and no hit
+# names what moved (the sun for the light, the speaker for sound, the speaker struck through for mute, the battery for the charge, in
+# the success colour while it charges) and the bar is the level, per mille. It is a system overlay that never takes focus or input: it is not interactive, has no focus state, no focus stop and no hit
 # area, and a touch passes through it to what is under. A repeated change restarts the time and moves the bar in place. On the still
 # tier it appears and goes in one paint, and the bar jumps.
 parts = ["container", "icon", "track", "indicator"]
@@ -2498,6 +2556,9 @@ indicator = { height = "spacing_mm.sm", radius = "radius_mm.pill", fill = "gradi
 [component.level_osd.variant.muted]
 icon = { colour = "colour.text_secondary" }
 indicator = { fill = "colour.outline" }   # muted: the level is kept and shown, drawn as not playing
+[component.level_osd.variant.battery]   # the battery reading (vrx plan 0044 D3: a keyboard's battery key): the glyph and the charge
+[component.level_osd.variant.charging]
+icon = { colour = "colour.success" }      # charging: the glyph in the success colour, the bar the charge as before
 [component.level_osd.size.md]
 [component.level_osd.state.rest]
 

@@ -62,26 +62,36 @@ mist = "#8B93A1"
 mark = "mark"
 wordmark = "wordmark"
 
-[sound.boot]                    # the startup chime (plan 0039 D12): octiva's pad voice renders it on the build host, held to the UI standard's [sound.boot] rows
+[sound.boot]                    # the startup chime (plan 0039 D12): octiva renders it on the build host, held to the UI standard's [sound.boot] rows
 # The opening of "Imagine": C, then Cmaj7 (owner, 2026-11-21: "the first 2 chords of imagine played, but synth rendered than wav
-# file"; heard on the PicoCalc and kept). Over C3, root, fifth, octave and tenth (C G C E); the second chord steps the octave C down
-# to B and the rest ring on. Piano-like rather than a pad: the notes strike almost together (20 ms apart, a 60 ms rise, 6 cents of
-# detune), the change comes 1.6 s in, then a 1.2 s hold, a 1.6 s release and a 1.0 s tail from a medium room at 30 percent wet. The
-# chime runs 5.46 s, and its level is -20 LUFS.
-root = "C3"
-voicing = [0, 7, 12, 16]
-then = [[0, 7, 11, 16]]
+# file"), as two hard piano chords (owner: "i just need 2 hard piano chords, this sounded like an organ, long decay and wavy").
+# Re-voiced 2026-11-24 after the owner heard the PW-SH7 play "a single note, followed by single note atleast one or more octaves
+# higher". Measured on the render (tmp/pwsh7-2026-11-24/chime.md): the second chord shared three of its four notes with the first
+# and octiva let shared notes ring on, so what struck was the B alone, an octave above the C still sounding at -17 dB. Now octiva's
+# piano strikes every note of every chord, and each chord is a close voicing over a bass, so it carries its third: C4 for the low
+# pitch (the speaker's high-pass leaves its 262 Hz thin, but the 523 and 785 Hz partials of the piano's own note still say C),
+# then E5, G5 and C6 (659, 784 and 1047 Hz, in the band the PW-SH7's speaker plays); Cmaj7 steps the top C6 down to B5. Four notes a
+# chord: the piano has eight voices and a
+# change releases four as it strikes four. octiva's grand piano (the measured Steinway model B, octiva plan pure-rust-and-piano):
+# a hammer one third of a dynamic past the measured fortissimo for velocity (hardness 0.6), the strings ringing down their own
+# double decay, three to a note, the outer two at 0.3 of the centre's level and 1.5 cents apart (fitted to the Steinway's measured
+# beat, 2026-11-25, tmp/chime-vs-imagine/report.md: at 0.3 cents the unison sat static, flat and organ-like); the change comes 1.6 s in, the chord is held 1.4 s, the dampers fall in 120 ms,
+# and a medium room at 25 percent wet rings 1.2 s after. The chime runs 4.32 s, and its level is -20 LUFS.
+voice = "piano"
+root = "C4"
+voicing = [0, 16, 19, 24]
+then = [[0, 16, 19, 23]]
 chord_s = 1.6
-attack_s = 0.06
-release_s = 1.6
-detune_cents = 6.0
-brightness = 0.5
-stagger_s = 0.02
-hold_s = 1.2
-tail_s = 1.0
-room = 0.7
+stagger_s = 0.0
+hold_s = 1.4
+hardness = 0.6
+decay = 1.0
+damper_ms = 120.0
+detune_cents = 1.5
+tail_s = 1.2
+room = 0.6
 damping = 0.5
-wet = 0.3
+wet = 0.25
 level_lufs = -20.0
 
 [fonts]                         # files by role; each family name is read from its file

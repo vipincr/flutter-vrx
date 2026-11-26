@@ -178,6 +178,6 @@ under `[sound.boot]` in `brand.toml` (vrx's baseline is `brand/brand.toml`; a cl
 cannot touch `[sound]`: it is a contract table, and the design site's Sound page shows each row beside the package's value.
 
 `vrx-brand check <package> <standard>` holds the tokens to the rows and `vrx-brand chime` renders them through `octiva-chime`
-(octiva's pad voice) on the build host, at the rate the board declared, into the WAV vrx-splash plays; the same tokens write the
+(the octiva voice the tokens name: the pad, or the grand piano) on the build host, at the rate the board declared, into the WAV the sound engine plays at boot (`vrx-sound play boot`); the same tokens write the
 same bytes, and a device never synthesises the chime. To hear a change before a build, run `scripts/tests/chime-check.sh` (it
 leaves nothing behind) or call `octiva-chime` with the flags `vrx-brand` passes (`chime_args` in `brand.py`).
