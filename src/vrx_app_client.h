@@ -20,6 +20,8 @@ struct vrx_app_client_callbacks {
     void (*on_back)(void *userdata);
     // the shell only: the board's Menu key (the drawer)
     void (*on_menu)(void *userdata);
+    // the shell only: the app switcher's key (VRX_MSG_CAROUSEL); advance 0 opens or closes the carousel, 1 is Alt+Tab
+    void (*on_carousel)(uint32_t advance, void *userdata);
     // the screen went off (0) or came back (1)
     void (*on_display)(uint32_t on, void *userdata);
     // the system is about to sleep (1) or woke (0)

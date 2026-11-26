@@ -170,6 +170,11 @@ enum vrx_msg_type {
     // (XR24 AR24 XB24 AB24 RG16); anything else is refused by vrx-host, naming it. layers = 0: nothing is on the screen.
     // The one definition of this message; vrx-linux's vectors/frame-wire.json and rust/screenshot/src/handoff.rs are held to it.
     VRX_MSG_FRAME = 31,
+    // comp -> shell: the app switcher's key (vrx plan 0048 L7). advance = 0: KEY_APPSELECT (0x244, "AL Select Task/Application"),
+    // which opens the carousel, or closes it when it is open; advance = 1: Alt+Tab, which opens it with the previous app chosen,
+    // or moves to the next card when it is open. The keys reach no app (neither edge), and the shell holds the whole screen
+    // while the carousel is open, so Left, Right, Enter, Delete and Back reach it as its own.
+    VRX_MSG_CAROUSEL = 32,
 };
 
 // Every message on the wire: fixed header, then a type-specific payload.
@@ -283,6 +288,10 @@ struct vrx_msg_frame {
     uint32_t token;
     uint32_t layers;    // 0..VRX_FRAME_MAX_LAYERS; one fd per layer rides the message
     struct vrx_frame_layer layer[VRX_FRAME_MAX_LAYERS];
+};
+
+struct vrx_msg_carousel {
+    uint32_t advance;  // 0 open or close, 1 open on the previous app or go to the next card
 };
 
 struct vrx_msg_sleep {

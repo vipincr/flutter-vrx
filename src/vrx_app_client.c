@@ -239,6 +239,11 @@ bool vrx_app_client_dispatch(struct vrx_app_client *c,
         case VRX_MSG_MENU:
             if (cb && cb->on_menu) cb->on_menu(cb->userdata);
             break;
+        case VRX_MSG_CAROUSEL:
+            if (h.length >= sizeof(struct vrx_msg_carousel) && cb && cb->on_carousel) {
+                cb->on_carousel(((struct vrx_msg_carousel *) p)->advance, cb->userdata);
+            }
+            break;
         case VRX_MSG_INSETS:
             if (h.length >= sizeof(struct vrx_msg_insets) && cb && cb->on_insets) {
                 cb->on_insets(((struct vrx_msg_insets *) p)->top, cb->userdata);

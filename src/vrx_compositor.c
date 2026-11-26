@@ -173,6 +173,7 @@ struct vrx_compositor {
     // key repeat: libinput sends none, so the held key repeats from here
     int repeat_fd;
     uint32_t repeat_key;       // 0 = none held
+    bool alt_down;             // an Alt key is down: Alt+Tab is the carousel's (vrx plan 0048 L7)
 
     // screen power (plan 0010, plan 0023 D1): vrx-host decides when the
     // screen goes dark or lights (MSG_SCREEN) and how far it dims
@@ -2800,6 +2801,13 @@ static void send_pointer(struct vrx_compositor *c, uint64_t time_ns, int32_t sx,
     send_input(c, &m);
 }
 
+// The app switcher is the shell's: KEY_APPSELECT, and Tab while an Alt key is down, reach it as VRX_MSG_CAROUSEL and reach no app.
+static void carousel_tell(struct vrx_compositor *c, uint32_t advance) {
+    if (c->shell < 0 || !c->apps[c->shell].in_use) return;
+    struct vrx_msg_carousel m = { .advance = advance };
+    client_send(c, c->apps[c->shell].fd, VRX_MSG_CAROUSEL, &m, sizeof m, -1);
+}
+
 // Print Screen (KEY_SYSRQ, vrx plan 0048 D5) is taken here too, with the level keys: it asks vrx-host for a screenshot, whose toast the
 // shell draws, and no app sees it.
 // A key that moves a level (vrx plan 0037 D6), taken here before any app sees it: brightness steps the person's light by the standard's
@@ -2810,6 +2818,9 @@ static bool level_key(struct vrx_compositor *c, uint32_t key, bool press) {
     switch (vrx_level_key_of(key)) {
     case VRX_LEVEL_SCREENSHOT:
         if (press) vrx_host_screenshot();
+        return true;
+    case VRX_LEVEL_CAROUSEL:
+        if (press) carousel_tell(c, 0);
         return true;
     case VRX_LEVEL_BRIGHTNESS_UP:
     case VRX_LEVEL_BRIGHTNESS_DOWN:
@@ -2940,6 +2951,11 @@ static void li_dispatch(struct vrx_compositor *c) {
             struct libinput_event_keyboard *k = libinput_event_get_keyboard_event(ev);
             uint32_t key = libinput_event_keyboard_get_key(k);
             bool down = libinput_event_keyboard_get_key_state(k) == LIBINPUT_KEY_STATE_PRESSED;
+            if (vrx_is_alt(key)) c->alt_down = down;   // the Alt key itself still reaches the app
+            if (vrx_carousel_chord(key, c->alt_down)) {
+                if (down) carousel_tell(c, 1);         // both edges of Tab are the switcher's
+                break;
+            }
             if (level_key(c, key, down)) {
                 if (down && vrx_level_key_repeats(vrx_level_key_of(key))) repeat_arm(c, key);
                 else if (!down && key == c->repeat_key) repeat_arm(c, 0);

@@ -2084,6 +2084,13 @@ static void vrx_on_menu(void *userdata) {
     platch_call_json("vrx/chrome", "menu", &(struct json_value){ .type = kJsonNull }, NULL, NULL);
 }
 
+// The app switcher's key, for the shell (vrx_ipc.h VRX_MSG_CAROUSEL): its Dart opens, closes or steps the carousel.
+static void vrx_on_carousel(uint32_t advance, void *userdata) {
+    (void) userdata;
+    if (flutterpi == NULL || flutterpi->flutter.engine == NULL) return;
+    platch_call_json("vrx/chrome", "carousel", &(struct json_value){ .type = advance != 0 ? kJsonTrue : kJsonFalse }, NULL, NULL);
+}
+
 // vrx-host's power-off countdown, for the shell (vrx_ipc.h VRX_MSG_POWER_OFF):
 // the shell's Dart draws the dialog. Before the engine runs there is no one
 // to tell; the compositor sends the countdown again if it is still running.
@@ -2510,6 +2517,7 @@ static int on_vrx_ipc_ready(sd_event_source *s, int fd, uint32_t revents, void *
         .on_insets = vrx_on_insets,
         .on_back = vrx_on_back,
         .on_menu = vrx_on_menu,
+        .on_carousel = vrx_on_carousel,
         .on_display = vrx_on_display,
         .on_sleep = vrx_on_sleep,
         .on_vblank = vrx_on_vblank,

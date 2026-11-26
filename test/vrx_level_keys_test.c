@@ -15,6 +15,7 @@ static void test_keys(void) {
     TEST_ASSERT_EQUAL(VRX_LEVEL_BRIGHTNESS_UP, vrx_level_key_of(225));
     TEST_ASSERT_EQUAL(VRX_LEVEL_BRIGHTNESS_DOWN, vrx_level_key_of(224));
     TEST_ASSERT_EQUAL(VRX_LEVEL_SCREENSHOT, vrx_level_key_of(99));    // KEY_SYSRQ: Print Screen (plan 0048 D5)
+    TEST_ASSERT_EQUAL(VRX_LEVEL_CAROUSEL, vrx_level_key_of(580));    // KEY_APPSELECT 0x244 (plan 0048 L7)
     TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(210));         // KEY_PRINT (AC Print) is left alone
     TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(30));   // KEY_A
     TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(0));
@@ -24,7 +25,17 @@ static void test_repeat(void) {
     TEST_ASSERT_TRUE(vrx_level_key_repeats(VRX_LEVEL_VOLUME_UP));
     TEST_ASSERT_TRUE(vrx_level_key_repeats(VRX_LEVEL_BRIGHTNESS_DOWN));
     TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_SCREENSHOT));   // a held Print Screen is one shot, not thirty a second
+    TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_CAROUSEL));
     TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_NONE));
+}
+
+static void test_alt_tab(void) {
+    TEST_ASSERT_TRUE(vrx_is_alt(56));     // KEY_LEFTALT
+    TEST_ASSERT_TRUE(vrx_is_alt(100));    // KEY_RIGHTALT
+    TEST_ASSERT_FALSE(vrx_is_alt(29));    // KEY_LEFTCTRL
+    TEST_ASSERT_TRUE(vrx_carousel_chord(15, 1));     // Tab with Alt down
+    TEST_ASSERT_FALSE(vrx_carousel_chord(15, 0));    // a Tab is a Tab
+    TEST_ASSERT_FALSE(vrx_carousel_chord(30, 1));    // Alt+A is the app's
 }
 
 static void test_brightness_step(void) {
@@ -41,6 +52,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_keys);
     RUN_TEST(test_repeat);
+    RUN_TEST(test_alt_tab);
     RUN_TEST(test_brightness_step);
     return UNITY_END();
 }

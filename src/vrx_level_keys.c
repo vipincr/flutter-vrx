@@ -4,6 +4,7 @@
 enum vrx_level_key vrx_level_key_of(uint32_t key) {
     switch (key) {
     case 99: return VRX_LEVEL_SCREENSHOT;
+    case 580: return VRX_LEVEL_CAROUSEL;
     case 113: return VRX_LEVEL_MUTE;
     case 114: return VRX_LEVEL_VOLUME_DOWN;
     case 115: return VRX_LEVEL_VOLUME_UP;
@@ -14,7 +15,15 @@ enum vrx_level_key vrx_level_key_of(uint32_t key) {
 }
 
 int vrx_level_key_repeats(enum vrx_level_key key) {
-    return key != VRX_LEVEL_NONE && key != VRX_LEVEL_SCREENSHOT;
+    return key != VRX_LEVEL_NONE && key != VRX_LEVEL_SCREENSHOT && key != VRX_LEVEL_CAROUSEL;
+}
+
+int vrx_is_alt(uint32_t key) {
+    return key == 56 || key == 100;
+}
+
+int vrx_carousel_chord(uint32_t key, int alt_down) {
+    return alt_down && key == 15;
 }
 
 uint16_t vrx_level_brightness_step(uint16_t stored, int dir, uint16_t step, uint16_t floor) {

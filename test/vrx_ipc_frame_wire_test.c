@@ -18,6 +18,11 @@ void test_message_numbers_are_vrx_hosts() {
     TEST_ASSERT_EQUAL_UINT32(31, VRX_MSG_FRAME);
 }
 
+void test_the_carousel_message() {
+    TEST_ASSERT_EQUAL_UINT32(32, VRX_MSG_CAROUSEL);
+    TEST_ASSERT_EQUAL_size_t(4, sizeof(struct vrx_msg_carousel));
+}
+
 void test_the_request_is_one_word() {
     TEST_ASSERT_EQUAL_size_t(4, sizeof(struct vrx_msg_frame_request));
 }
@@ -40,6 +45,7 @@ void test_the_reply_layout_is_the_vector() {
 int main(int argc, char **argv) {
     UNITY_BEGIN();
     RUN_TEST(test_message_numbers_are_vrx_hosts);
+    RUN_TEST(test_the_carousel_message);
     RUN_TEST(test_the_request_is_one_word);
     RUN_TEST(test_the_reply_layout_is_the_vector);
     return UNITY_END();

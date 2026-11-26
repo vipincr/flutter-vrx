@@ -15,12 +15,20 @@ enum vrx_level_key {
     VRX_LEVEL_BRIGHTNESS_DOWN,
     // not a level but the same table of kernel codes: Print Screen takes a screenshot (vrx plan 0048 D5), and does not repeat
     VRX_LEVEL_SCREENSHOT,
+    // the app switcher's key (KEY_APPSELECT, vrx plan 0048 L7): it opens the carousel and does not repeat
+    VRX_LEVEL_CAROUSEL,
 };
 
 // What a Linux key code (input-event-codes.h: KEY_MUTE 113, KEY_VOLUMEDOWN 114, KEY_VOLUMEUP 115, KEY_BRIGHTNESSDOWN 224,
 // KEY_BRIGHTNESSUP 225, and KEY_SYSRQ 99, which is Print Screen: a USB keyboard's usage 0x46, and the PocketTerm35's Fn+Select) is, or
 // VRX_LEVEL_NONE. The numbers are the kernel's ABI.
 enum vrx_level_key vrx_level_key_of(uint32_t linux_key);
+
+// Whether this key, pressed while Alt is held, is the carousel's Alt+Tab (KEY_TAB 15 with KEY_LEFTALT 56 or KEY_RIGHTALT 100 down).
+int vrx_carousel_chord(uint32_t key, int alt_down);
+
+// Whether `key` is an Alt key (the compositor keeps whether one is down).
+int vrx_is_alt(uint32_t key);
 
 // Whether a held key of this kind repeats: the levels do (a held volume key keeps stepping), a screenshot does not.
 int vrx_level_key_repeats(enum vrx_level_key key);
