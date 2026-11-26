@@ -6,14 +6,13 @@
 
 #include <stdint.h>
 
-// The most a lit screen is dimmed by a plane, per mille of full alpha. A plane only blends the picture towards black; the backlight
-// behind it stays at full, so the panel's own black is a grey and the plane cannot make the glass darker than that. At 600 the
-// picture keeps 40 percent of its encoded value: white text is 13 percent of full luminance (0.4^2.2) against a panel black of
-// 0.2-0.5 percent, a clearly readable 3.6:1 under WCAG's 0.05 flare, and that is the dimmest the slider goes. At the standard's floor
-// ([light] lit_floor_permille, 80) a real backlight is below one percent of full luminance, which no plane can imitate (a plane
-// that tried left a black screen under a lit backlight: PocketTerm35, 2026-11-26, alpha 92 percent at the slider's bottom). Only
-// brightness 0, the through-dark moment between two pictures, is fully black.
-#define VRX_DIM_PLANE_MAX_PERMILLE 600u
+#include "vrx_light_standard.h"
+
+// The most a lit screen is dimmed by a plane is the standard's [light] dim_plane_max_alpha_permille (VRX_STD_LIGHT_DIM_PLANE_MAX_ALPHA_PERMILLE,
+// 600), which carries the reason: the backlight behind a plane stays at full, so the plane cannot take the glass below the panel's own
+// black grey, and the slider's bottom has to stay a legible picture, not a black screen (PocketTerm35, 2026-11-26). Only brightness 0, the
+// through-dark moment between two pictures, is fully black.
+#define VRX_DIM_PLANE_MAX_PERMILLE VRX_STD_LIGHT_DIM_PLANE_MAX_ALPHA_PERMILLE
 
 #define VRX_DIM_PLANE_OPAQUE 0xffffu    // the plane property's alpha range
 

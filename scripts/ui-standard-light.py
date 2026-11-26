@@ -31,6 +31,8 @@ def render(path: pathlib.Path) -> str:
         "\n"
         "// [light] lit_floor_permille: the dimmest a lit screen goes\n"
         f"#define VRX_STD_LIGHT_FLOOR_PERMILLE {int(light['lit_floor_permille'])}u\n"
+        "// [light] dim_plane_max_alpha_permille: the most a black dim plane darkens a lit screen, per mille of opacity\n"
+        f"#define VRX_STD_LIGHT_DIM_PLANE_MAX_ALPHA_PERMILLE {int(light['dim_plane_max_alpha_permille'])}u\n"
         "// [light] step and [audio] step: what one press of a brightness key or a volume key moves a level, per mille (plan 0037 D6)\n"
         f"#define VRX_STD_LIGHT_STEP_PERMILLE {int(light['step'])}u\n"
         f"#define VRX_STD_AUDIO_STEP_PERMILLE {int(doc['audio']['step'])}u\n"
