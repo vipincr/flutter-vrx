@@ -126,6 +126,23 @@ none = 0              # no frame: a control that takes no tap (a disabled key) s
 row_title = 3         # a list row's title: a long identifier in the UI face needs three lines on the 2.8" panel
 toast_label = 2       # a toast's words: a file name on a 480 px panel takes a second line; a toast has no control to reveal a cut, so it is never ellipsized
 
+# --- layout rules (plan 0048, owner 2026-11-27: the fixes are the system's, every device gets them) -----------------------------
+# How a screen behaves on a panel shorter than the screen assumed. These are rules every runtime follows, found on the PocketTerm35's
+# 335 dp and held at every registered panel by the layout checks (vrx_check, and the host rig on LVGL). A frozen contract: a brand
+# does not set them, since they say what stays reachable and legible, never how it looks.
+#   drawer_scrolls: a drawer taller than its room scrolls (1); no control of it sits past the screen's edge. A taller panel never scrolls.
+#   tile_rows_min: a grid of tiles shows at least this many WHOLE rows; the tiles shrink to fit, never under the touch minimum
+#     ([floor.touch_target]), and the grid scrolls past them.
+#   entry_title_lines_min: a text entry draws its title above the keyboard only where this many whole lines fit; the field's own
+#     hint says what it is for, and an error is never dropped.
+#   digits_min_mm: the clock face's digits are never shorter than this; the rows under them scroll instead of shrinking the time away.
+
+[layout]
+drawer_scrolls = 1
+tile_rows_min = 2
+entry_title_lines_min = 1
+digits_min_mm = 14
+
 # --- elevation (plan 0025 D4) ----------------------------------------------------------------------------------------
 # How far a surface stands off the one below it, and what each display can draw of that. full: a shadow in the shadow slot
 # (offset down dy_mm, blurred blur_mm, grown spread_mm, at opacity), for a GPU or a software path fast enough for it.
@@ -300,6 +317,13 @@ splash_level_permille = 500
 # point to the final one smoothly ?". A drag retargets the running fade at each sample, from the level the light has, never from
 # where the last one began. It is a fade of the light, not drawn motion, so the still tier keeps it (as it keeps
 # [transition.through_dark]); [floor.motion] caps it. 200 is a starting value, set on the bench.
+# dim_plane_max_alpha_permille is how dark a screen with no dimmable light may be made, per mille of a black plane's opacity. A screen
+# whose backlight cannot be set (no backlight device, an MCU that does not speak the vrx light protocol) dims by a black plane over the
+# picture, and a plane only blends the picture towards black: the backlight behind it stays at full, so the panel's own black is a grey.
+# The slider's bottom (lit_floor_permille, below 1% of full luminance) cannot be imitated that way, and a plane that tried was 92% black
+# over a lit backlight, a "black screen" (PocketTerm35, 2026-11-26). At 600 the picture keeps 40% of its encoded value: white is 13% of
+# full luminance (0.4^2.2) against a panel black of 0.2 to 0.5%, 3.6:1 under WCAG's 0.05 flare, the dimmest a plane goes. Only a
+# transition through dark (brightness 0) is fully black. A runtime that dims by a plane spreads the whole slider over this range.
 # vector_y is the curve at per mille 0, 50, ... 1000 (six decimals), computed from the formula above: a kit in any language
 # checks its own implementation against it.
 
@@ -307,6 +331,7 @@ splash_level_permille = 500
 curve = "CIE 1931 lightness"
 unit = "permille"
 lit_floor_permille = 80
+dim_plane_max_alpha_permille = 600
 change_ms = 200
 # step is what one press of a brightness key moves the person's brightness (plan 0037 D6): a sixteenth of the range, so a sweep from
 # dark to full is sixteen presses, each a visible step on the perceived scale. A starting value, set on the bench.
