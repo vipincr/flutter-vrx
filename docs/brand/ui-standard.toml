@@ -2201,7 +2201,7 @@ parts = ["container", "title", "body"]
 interactive = false
 [component.card.base]
 container = { radius = "radius_mm.md", pad_x = "spacing_mm.lg", pad_y = "spacing_mm.lg", gap = "spacing_mm.sm" }
-title = { type = "type.title_sm", colour = "colour.text" }
+title = { type = "type.title_sm", colour = "colour.text", lines = "line_count.row_title" }   # an applet's name wraps to this many lines and is never cut inside them (the carousel's longest built-in name needs three on a small panel)
 body = { type = "type.body", colour = "colour.text" }
 [component.card.variant.elevated]
 container = { fill = "colour.surface", elevation = "elevation.1" }
