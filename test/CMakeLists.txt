@@ -110,6 +110,21 @@ target_link_libraries(
 
 add_test(vrx_screen_light_test vrx_screen_light_test)
 
+# the black plane a screen with no dimmable light dims by: a legible dimmest level, black only at 0
+add_executable(vrx_dim_plane_test
+    vrx_dim_plane_test.c
+    ../src/vrx_dim_plane.c
+)
+
+target_include_directories(vrx_dim_plane_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_dim_plane_test
+    Unity
+)
+
+add_test(vrx_dim_plane_test vrx_dim_plane_test)
+
 # the resume's presentation (plan 0034): the splash in the dark, the wake's wait for the essentials, the dip, the splash file
 add_executable(vrx_resume_test
     vrx_resume_test.c

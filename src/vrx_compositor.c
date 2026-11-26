@@ -57,12 +57,14 @@
 #include <xf86drmMode.h>
 #include <systemd/sd-bus.h>
 
+#include <vrx_light/vrx_light_mcu.h>
 #include <vrx_light/vrx_light_sysfs.h>
 
 #include "vrx_ipc.h"
 #include "vrx_kms.h"
 #include "vrx_light_standard.h"
 #include "vrx_resume.h"
+#include "vrx_dim_plane.h"
 #include "vrx_screen_light.h"
 #include "vrx_host_call.h"
 #include "vrx_ipc_send.h"
@@ -181,7 +183,7 @@ struct vrx_compositor {
     // `light`: the person's brightness, per mille and perceived, the fade,
     // and the migration; this file only shows what it says.
     char backlight[96];        // /sys/class/backlight/<name>, "" = none
-    int bl_max;                // its max_brightness, 0 = no backlight
+    int bl_max;                // its max_brightness, 0 = no backlight (an MCU light: the protocol's 100)
     struct vrx_light bl_map;   // the backlight's levels against perceived brightness
     struct vrx_screen_light light;
     int light_fd;              // timerfd: a fade's steps, every LIGHT_STEP_MS while one runs
@@ -643,7 +645,6 @@ static bool frame_import(struct vrx_compositor *c, struct frame *f,
 static void screen_light(struct vrx_compositor *c, uint32_t ms);
 static void light_go(struct vrx_compositor *c, bool lit, uint32_t ms);
 static void light_timer(struct vrx_compositor *c);
-static uint64_t dim_alpha(uint16_t shown);
 static void screen_report(struct vrx_compositor *c);
 static void screen_facts(const struct vrx_compositor *c);
 static void display_on(struct vrx_compositor *c, const char *why);
@@ -850,7 +851,7 @@ static bool scene_modeset(struct vrx_compositor *c) {
     c->queued.dmabuf_fd = -1;
     c->queued.app = -1;
     c->scene_dirty = true;
-    if (c->dim == DIM_ALPHA) c->dim_want = dim_alpha(c->light.shown);
+    if (c->dim == DIM_ALPHA) c->dim_want = vrx_dim_plane_alpha(c->light.shown, c->light.floor);
     cursor_update(c);
     fprintf(stderr, "[vrx-compositor] modeset: first frame from app %d on screen\n", c->on_screen.app);
     if (c->on_screen.app >= 0) report_app(c, &c->apps[c->on_screen.app], VRX_APP_SHOWN);
@@ -2076,24 +2077,21 @@ static int sysfs_int(const char *dir, const char *what) {
     return v;
 }
 
-// The light's one Linux writer is libvrx-light's (it also unblanks a backlight that came up powered down, which a
-// bare `brightness` write leaves dark: bench 2026-11-19, the PW-SH7).
+// The light's one Linux writer is libvrx-light's: a kernel backlight (which it also unblanks when it came up powered down, which a
+// bare `brightness` write leaves dark: bench 2026-11-19, the PW-SH7) or the MCU's serial link when the image declares the light
+// as an MCU's (vrx_light_mcu.h; the PocketTerm35's keyboard RP2040).
 static void backlight_set(struct vrx_compositor *c, int level) {
-    if (!c->backlight[0] || level == c->bl_level) return;
-    if (!c->bl_map.dir[0]) snprintf(c->bl_map.dir, sizeof c->bl_map.dir, "%s", c->backlight);
+    if (level == c->bl_level) return;
+    if (!c->bl_map.mcu) {
+        if (!c->backlight[0]) return;
+        if (!c->bl_map.dir[0]) snprintf(c->bl_map.dir, sizeof c->bl_map.dir, "%s", c->backlight);
+    }
     const int rc = vrx_light_write_level(&c->bl_map, level);
     if (rc < 0) {
-        fprintf(stderr, "[vrx-compositor] %s: %s\n", c->backlight, strerror(-rc));
+        fprintf(stderr, "[vrx-compositor] %s: %s\n", c->bl_map.dir, strerror(-rc));
         return;
     }
     c->bl_level = level;
-}
-
-// The dim plane's alpha for a shown brightness: encoded values scale with
-// alpha, and an encoded share is close to a perceived one, so the plane
-// is black at 1 - shown/1000 (0 at full).
-static uint64_t dim_alpha(uint16_t shown) {
-    return (uint64_t) (0xffff * (1000 - (shown > 1000 ? 1000 : shown)) / 1000);
 }
 
 // Show the dim plane at `alpha` over the whole CRTC, or take it off at 0.
@@ -2116,13 +2114,20 @@ static void light_apply(void *ctx, uint16_t shown) {
         return;
     }
     backlight_set(c, shown ? c->bl_max : 0);
-    // dark is the panel going off, not a black plane: the plane keeps its last alpha
-    if (c->dim == DIM_ALPHA && shown) dim_show(c, dim_alpha(shown));
+    // dark is the panel going off, not a black plane: the plane keeps its last alpha. A lit screen never goes black
+    // (vrx_dim_plane_alpha), and the settled alpha is logged so a bench reading can tell the plane from a dead light.
+    if (c->dim == DIM_ALPHA && shown) {
+        const uint64_t alpha = vrx_dim_plane_alpha(shown, c->light.floor);
+        if (!c->light.fade.active)
+            fprintf(stderr, "[vrx-compositor] dim plane: shown %u/1000, alpha %" PRIu64 "/65535\n", shown, alpha);
+        dim_show(c, alpha);
+    }
 }
 
 static int light_read_level(void *ctx) {
     const struct vrx_compositor *c = ctx;
-    return c->dim == DIM_BACKLIGHT ? sysfs_int(c->backlight, "brightness") : c->bl_max;
+    if (c->dim != DIM_BACKLIGHT) return c->bl_max;
+    return c->bl_map.mcu ? vrx_light_read_level(&c->bl_map) : sysfs_int(c->backlight, "brightness");
 }
 
 static int light_read_stored(void *ctx) {
@@ -2602,7 +2607,9 @@ static void dim_init(struct vrx_compositor *c) {
 static void light_open(struct vrx_compositor *c) {
     // the backlight's levels against perceived brightness: read from the board (libvrx-light)
     bool mapped = false;
-    if (c->dim == DIM_BACKLIGHT) {
+    if (c->bl_map.mcu) {
+        mapped = true;      // opened by screen_init: the MCU's own protocol is its levels
+    } else if (c->dim == DIM_BACKLIGHT) {
         mapped = vrx_light_open(&c->bl_map, c->backlight) == 0;
         if (!mapped) {
             fprintf(stderr, "[vrx-compositor] %s: levels unreadable, taken as linear\n", c->backlight);
@@ -2630,6 +2637,22 @@ static void light_open(struct vrx_compositor *c) {
             c->light.shown, c->light.floor, c->fade_ok ? "yes" : "no (a cut)");
 }
 
+// The light the image declares as an MCU's (/usr/share/vrx/light, `mcu:<link>`): on success bl_map is the open link and bl_max its
+// top level, so the light counts as a dimmable backlight. An MCU that does not answer the protocol (the stock firmware) or is not
+// there leaves the screen with no light, which dims by a plane; that is said once, here, with the reason.
+static void mcu_light_open(struct vrx_compositor *c) {
+    const int rc = vrx_light_open_declared(&c->bl_map, NULL);
+    if (rc == 0) {
+        c->bl_max = c->bl_map.max;
+        fprintf(stderr, "[vrx-compositor] light: the MCU on %s owns the backlight and answers the vrx light protocol\n", c->bl_map.dir);
+    } else if (rc == -EPROTONOSUPPORT) {
+        fprintf(stderr, "[vrx-compositor] light: the declared MCU does not answer the vrx light protocol (B? and V?; the stock "
+                        "firmware): the backlight is not ours to dim, falling back to a plane\n");
+    } else if (rc != -ENODEV) {
+        fprintf(stderr, "[vrx-compositor] light: the declared MCU light is unusable (%s): falling back to a plane\n", strerror(-rc));
+    }
+}
+
 static void screen_init(struct vrx_compositor *c) {
     c->sleep_ack_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
     c->light_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
@@ -2650,10 +2673,12 @@ static void screen_init(struct vrx_compositor *c) {
     if (c->bl_max < 0) c->bl_max = 0;
     // (the app's and the shell's planes are made opaque by every scene
     // commit, whatever an earlier compositor left in their alpha properties)
+    // no kernel light at all: the one the image says an MCU owns (vrx_light_mcu.h), when that MCU speaks the protocol
+    if (c->bl_max == 0) mcu_light_open(c);
     if (c->bl_max <= 1) dim_init(c);
     c->dim = c->bl_max > 1 ? DIM_BACKLIGHT : c->dim_fb ? DIM_ALPHA : DIM_NONE;
     fprintf(stderr, "[vrx-compositor] screen: light %s (max %d), DPMS %s, dims by %s\n",
-            c->backlight[0] ? c->backlight : "none", c->bl_max, c->active_prop ? "yes" : "no",
+            c->bl_map.mcu ? c->bl_map.dir : c->backlight[0] ? c->backlight : "none", c->bl_max, c->active_prop ? "yes" : "no",
             c->dim == DIM_BACKLIGHT ? "the backlight" : c->dim == DIM_ALPHA ? "a black plane over the screen" : "nothing");
     screen_facts(c);
     light_open(c);
