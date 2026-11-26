@@ -65,6 +65,7 @@
 #include "vrx_resume.h"
 #include "vrx_screen_light.h"
 #include "vrx_host_call.h"
+#include "vrx_ipc_send.h"
 #include "vrx_level_keys.h"
 #if VRX_AUDIO
 #include <vrx_audio/vrx_audio.h>
@@ -116,6 +117,7 @@ struct frame {
     int app_fd;         // that app's socket when presented (slot reuse guard)
     uint32_t sequence;  // the app's sequence, echoed in VRX_MSG_RELEASE
     int dmabuf_fd;
+    struct vrx_frame_layer meta;  // how the buffer is laid out, for VRX_MSG_FRAME (plan 0048 D4)
     uint32_t handle;    // GEM handle in the KMS device (from the dmabuf)
     uint32_t fb_id;
     // the flip record (plan 0014 D5): when the buffer arrived, when the
@@ -1353,28 +1355,17 @@ static int sock_init(struct vrx_compositor *c) {
     return 0;
 }
 
-static void client_send(struct vrx_compositor *c, int fd, uint32_t type,
-                        const void *payload, size_t len, int pass_fd) {
+static void client_send_fds(struct vrx_compositor *c, int fd, uint32_t type, const void *payload, size_t len,
+                            const int *pass_fds, int n_fds) {
     (void) c;
-    struct vrx_msg_header h = { .type = type, .length = (uint32_t) len };
-    struct iovec iov[2] = {
-        { .iov_base = &h, .iov_len = sizeof h },
-        { .iov_base = (void *) payload, .iov_len = len },
-    };
-    char cbuf[CMSG_SPACE(sizeof(int))] = {0};
-    struct msghdr mh = { .msg_iov = iov, .msg_iovlen = len ? 2 : 1 };
-    if (pass_fd >= 0) {
-        mh.msg_control = cbuf;
-        mh.msg_controllen = sizeof cbuf;
-        struct cmsghdr *cm = CMSG_FIRSTHDR(&mh);
-        cm->cmsg_level = SOL_SOCKET;
-        cm->cmsg_type = SCM_RIGHTS;
-        cm->cmsg_len = CMSG_LEN(sizeof(int));
-        memcpy(CMSG_DATA(cm), &pass_fd, sizeof(int));
-    }
-    if (sendmsg(fd, &mh, MSG_NOSIGNAL) < 0) {
+    if (vrx_ipc_send(fd, type, payload, len, pass_fds, n_fds) != 0) {
         fprintf(stderr, "[vrx-compositor] sendmsg type %u: %s\n", type, strerror(errno));
     }
+}
+
+static void client_send(struct vrx_compositor *c, int fd, uint32_t type,
+                        const void *payload, size_t len, int pass_fd) {
+    client_send_fds(c, fd, type, payload, len, &pass_fd, pass_fd >= 0 ? 1 : 0);
 }
 
 static void send_registered(struct vrx_compositor *c, struct app_client *a) {
@@ -1545,6 +1536,27 @@ static bool display_grant(pid_t pid) {
     return vrx_status_has_group(text, gr->gr_gid);
 }
 
+// The frame on the screen, handed to vrx-host as the descriptors we already hold (vrx plan 0048 D4): the focused app's buffer that
+// is scanned out now, and the shell's over it while its plane is shown. Each fd is dup'd, so the frame's own stays ours; nothing is
+// read or copied here. The app may draw into a buffer again once we release it after the next flip, which vrx-host's read can
+// overlap: a screenshot of a moving screen can tear, as any does. Where nothing is on the screen the answer has no layers.
+static void frame_answer(struct vrx_compositor *c, int slot, uint32_t token) {
+    struct vrx_msg_frame m = { .token = token };
+    int fds[VRX_FRAME_MAX_LAYERS];
+    const struct frame *layers[VRX_FRAME_MAX_LAYERS] = { &c->on_screen, NULL };
+    if (c->kp_shell.id && chrome_shown(c) && c->shell_frame.valid) layers[1] = &c->shell_frame;
+    for (int i = 0; i < VRX_FRAME_MAX_LAYERS; i++) {
+        const struct frame *f = layers[i];
+        if (!f || !f->valid || f->dmabuf_fd < 0) continue;
+        int copy = fcntl(f->dmabuf_fd, F_DUPFD_CLOEXEC, 0);
+        if (copy < 0) continue;
+        fds[m.layers] = copy;
+        m.layer[m.layers++] = f->meta;
+    }
+    client_send_fds(c, c->apps[slot].fd, VRX_MSG_FRAME, &m, sizeof m, fds, (int) m.layers);
+    for (uint32_t i = 0; i < m.layers; i++) close(fds[i]);
+}
+
 // Handle one message. `fd` is the descriptor that rode it, or -1; this
 // function takes ownership of it.
 static void client_handle(struct vrx_compositor *c, int slot,
@@ -1556,7 +1568,7 @@ static void client_handle(struct vrx_compositor *c, int slot,
     if ((app_msg && !a->registered) ||
         ((h->type == VRX_MSG_SET_FOCUS || h->type == VRX_MSG_SET_SHELL || h->type == VRX_MSG_LIGHT_CAP ||
           h->type == VRX_MSG_PROFILING || h->type == VRX_MSG_SEMANTICS || h->type == VRX_MSG_SCREEN ||
-          h->type == VRX_MSG_POWER_OFF) &&
+          h->type == VRX_MSG_POWER_OFF || h->type == VRX_MSG_FRAME_REQUEST) &&
          !a->controller) ||
         (h->type == VRX_MSG_POWER_OFF_ANSWER && slot != c->shell) ||
         (h->type == VRX_MSG_SHELL_REGION && !a->registered) ||
@@ -1666,6 +1678,12 @@ static void client_handle(struct vrx_compositor *c, int slot,
             apply_want_shell(c);
             break;
         }
+        case VRX_MSG_FRAME_REQUEST: {
+            struct vrx_msg_frame_request *m = payload;
+            if (h->length < sizeof *m) goto bad;
+            frame_answer(c, slot, m->token);
+            break;
+        }
         case VRX_MSG_SEMANTICS: {
             struct vrx_msg_semantics *m = payload;
             if (h->length < sizeof *m) goto bad;
@@ -1753,6 +1771,7 @@ static void client_handle(struct vrx_compositor *c, int slot,
             struct frame f = {
                 .valid = true, .app = slot, .app_fd = a->fd,
                 .sequence = b->sequence, .dmabuf_fd = fd,
+                .meta = { .fourcc = b->format, .width = b->width, .height = b->height, .pitch = b->pitch, .modifier = b->modifier },
                 .recv_ns = arrived, .prev_recv_ns = a->last_recv_ns,
             };
             a->last_recv_ns = arrived;

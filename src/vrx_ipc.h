@@ -159,6 +159,17 @@ enum vrx_msg_type {
     // or closes when it is open. The key reaches no app. The strip is never a stop of a keyboard's focus; the drawer is the
     // Menu key's, on every vrx UI (the owner, 2026-11-21: "there has to be a hotkey to pull the titlebar down"). No payload.
     VRX_MSG_MENU = 29,
+    // vrx-host -> the display owner (this compositor; lvgl-vrx's runtime on LVGL boards): send me the frame that is on the screen
+    // now (vrx plan 0048 D4). Controller only. The reply is VRX_MSG_FRAME with the same token.
+    VRX_MSG_FRAME_REQUEST = 30,
+    // display owner -> vrx-host: the frame on the screen, as the buffers it scans out, bottom layer first, each as the file
+    // descriptor it already holds (a dmabuf here; a memfd on a UI that draws in memory), one fd per layer riding this message with
+    // SCM_RIGHTS: no pixel is copied by the display owner. vrx-host maps them read-only, blends the layers, encodes the PNG and
+    // stores it; it needs no privilege for any of it, which is why the display owner, the DRM master, answers and vrx-host does
+    // not read the scan-out itself. A buffer needs a linear layout (modifier 0 or INVALID) in a fourcc vrx-screenshot decodes
+    // (XR24 AR24 XB24 AB24 RG16); anything else is refused by vrx-host, naming it. layers = 0: nothing is on the screen.
+    // The one definition of this message; vrx-linux's vectors/frame-wire.json and rust/screenshot/src/handoff.rs are held to it.
+    VRX_MSG_FRAME = 31,
 };
 
 // Every message on the wire: fixed header, then a type-specific payload.
@@ -249,6 +260,29 @@ struct vrx_msg_brightness {
 struct vrx_msg_resume_essentials {
     uint32_t facts;  // 0/1
     uint32_t clock;  // 0/1
+};
+
+struct vrx_msg_frame_request {
+    uint32_t token;  // echoed in VRX_MSG_FRAME
+};
+
+#define VRX_FRAME_MAX_LAYERS 2  // the app's frame, and the shell's plane over it
+
+// One buffer of the frame on screen, as its fd holds it. The pixels start `offset` bytes in; rows are `pitch` bytes apart.
+struct vrx_frame_layer {
+    uint32_t fourcc;    // DRM fourcc
+    uint32_t width;
+    uint32_t height;
+    uint32_t pitch;
+    uint32_t offset;
+    uint32_t reserved;  // 0
+    uint64_t modifier;  // DRM_FORMAT_MOD_LINEAR (0) or INVALID for a plain buffer
+};
+
+struct vrx_msg_frame {
+    uint32_t token;
+    uint32_t layers;    // 0..VRX_FRAME_MAX_LAYERS; one fd per layer rides the message
+    struct vrx_frame_layer layer[VRX_FRAME_MAX_LAYERS];
 };
 
 struct vrx_msg_sleep {

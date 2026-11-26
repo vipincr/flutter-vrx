@@ -65,6 +65,35 @@ target_link_libraries(
 
 add_test(vrx_ipc_power_off_wire_test vrx_ipc_power_off_wire_test)
 
+# the frame hand-off's wire (plan 0048 D4): numbers, sizes and offsets vrx-host decodes
+add_executable(vrx_ipc_frame_wire_test
+    vrx_ipc_frame_wire_test.c
+)
+
+target_include_directories(vrx_ipc_frame_wire_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_ipc_frame_wire_test
+    Unity
+)
+
+add_test(vrx_ipc_frame_wire_test vrx_ipc_frame_wire_test)
+
+# the one sender of a compositor message, and the frame hand-off's descriptors riding it (plan 0048 D4)
+add_executable(vrx_ipc_send_test
+    vrx_ipc_send_test.c
+    ../src/vrx_ipc_send.c
+)
+
+target_include_directories(vrx_ipc_send_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_ipc_send_test
+    Unity
+)
+
+add_test(vrx_ipc_send_test vrx_ipc_send_test)
+
 # the light's sequence (plan 0033): the stored brightness, the migration, the fade, retargeting; a fake device and clock
 add_executable(vrx_screen_light_test
     vrx_screen_light_test.c
