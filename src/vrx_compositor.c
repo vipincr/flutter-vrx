@@ -1581,8 +1581,11 @@ static void client_handle(struct vrx_compositor *c, int slot,
     struct app_client *a = &c->apps[slot];
     // a connection is an app (REGISTER) or the controller (CONTROL), once
     bool app_msg = h->type == VRX_MSG_BUFFER || h->type == VRX_MSG_CLOSED || h->type == VRX_MSG_CHROME ||
-                   h->type == VRX_MSG_SEMANTICS_TREE || h->type == VRX_MSG_BRIGHTNESS;
-    if ((app_msg && !a->registered) ||
+                   h->type == VRX_MSG_SEMANTICS_TREE;
+    // the brightness is asked for by an app (heard only with the display grant) or by vrx-host, the controller, which is the light's
+    // one writer for every other client (a script, a home app): vrx-host's Light method forwards the request here
+    bool brightness_msg = h->type == VRX_MSG_BRIGHTNESS;
+    if ((app_msg && !a->registered) || (brightness_msg && !a->registered && !a->controller) ||
         ((h->type == VRX_MSG_SET_FOCUS || h->type == VRX_MSG_SET_SHELL || h->type == VRX_MSG_LIGHT_CAP ||
           h->type == VRX_MSG_PROFILING || h->type == VRX_MSG_SEMANTICS || h->type == VRX_MSG_SCREEN ||
           h->type == VRX_MSG_POWER_OFF || h->type == VRX_MSG_FRAME_REQUEST) &&
@@ -1744,7 +1747,7 @@ static void client_handle(struct vrx_compositor *c, int slot,
             // an applet with the display grant (Settings, the shell) sets the person's brightness
             struct vrx_msg_brightness *m = payload;
             if (h->length < sizeof *m) goto bad;
-            if (!display_grant(a->pid)) {
+            if (!a->controller && !display_grant(a->pid)) {
                 fprintf(stderr, "[vrx-compositor] app '%s' (pid %d) set the brightness without the display grant: ignored\n",
                         a->id, (int) a->pid);
                 break;
