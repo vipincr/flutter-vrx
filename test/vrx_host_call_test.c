@@ -68,6 +68,30 @@ static void test_a_reply_without_its_end_is_no_answer(void) {
     close(sv[1]);
 }
 
+static void test_a_call_with_parameters_names_them(void) {
+    char text[200];
+    int n = vrx_host_call_text("io.vrx.Host.Media", "{\"key\":\"next\"}", text, sizeof text);
+    static const char want[] = "{\"method\":\"io.vrx.Host.Media\",\"parameters\":{\"key\":\"next\"}}";
+    TEST_ASSERT_EQUAL_INT((int) sizeof want, n);
+    TEST_ASSERT_EQUAL_STRING(want, text);
+    TEST_ASSERT_EQUAL_INT((int) sizeof "{\"method\":\"m\"}", vrx_host_call_text("m", NULL, text, sizeof text));
+    TEST_ASSERT_EQUAL_STRING("{\"method\":\"m\"}", text);
+    TEST_ASSERT_EQUAL_INT((int) sizeof "{\"method\":\"m\"}", vrx_host_call_text("m", "", text, sizeof text));   // an empty text is none
+    TEST_ASSERT_EQUAL_INT(-1, vrx_host_call_text("io.vrx.Host.Media", "{\"key\":\"next\"}", text, 20));         // too small: refused, not cut
+}
+
+static void test_the_media_call_goes_over_the_wire_with_its_key(void) {
+    int sv[2];
+    TEST_ASSERT_EQUAL_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
+    reply(sv[1], "{\"parameters\":{}}");
+    TEST_ASSERT_EQUAL_INT(0, vrx_host_call_fd_params(sv[0], "io.vrx.Host.Media", "{\"key\":\"playpause\"}", 1000, NULL, 0));
+    char sent[200] = {0};
+    TEST_ASSERT_TRUE(read(sv[1], sent, sizeof sent) > 0);
+    TEST_ASSERT_EQUAL_STRING("{\"method\":\"io.vrx.Host.Media\",\"parameters\":{\"key\":\"playpause\"}}", sent);
+    close(sv[0]);
+    close(sv[1]);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_the_request_is_the_method_alone);
@@ -75,5 +99,7 @@ int main(void) {
     RUN_TEST(test_a_host_that_hangs_up_is_no_answer);
     RUN_TEST(test_a_silent_host_times_out);
     RUN_TEST(test_a_reply_without_its_end_is_no_answer);
+    RUN_TEST(test_a_call_with_parameters_names_them);
+    RUN_TEST(test_the_media_call_goes_over_the_wire_with_its_key);
     return UNITY_END();
 }

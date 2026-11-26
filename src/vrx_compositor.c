@@ -2871,6 +2871,16 @@ static bool level_key(struct vrx_compositor *c, uint32_t key, bool press) {
         light_timer(c);
         screen_report(c);
         return true;
+    // the media keys (plan 0048 Part M): vrx-host raises sys.media.<key> for the music service, whose player holds the media role. Taken
+    // only in a build with audio, as the volume keys are; elsewhere they are ordinary keys.
+#if VRX_AUDIO
+    case VRX_LEVEL_MEDIA_PLAYPAUSE:
+    case VRX_LEVEL_MEDIA_NEXT:
+    case VRX_LEVEL_MEDIA_PREVIOUS:
+    case VRX_LEVEL_MEDIA_STOP:
+        if (press) vrx_host_media(vrx_media_word(vrx_level_key_of(key)));
+        return true;
+#endif
 #if VRX_AUDIO
     case VRX_LEVEL_VOLUME_UP:
     case VRX_LEVEL_VOLUME_DOWN:

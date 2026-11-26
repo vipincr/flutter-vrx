@@ -16,6 +16,13 @@ static void test_keys(void) {
     TEST_ASSERT_EQUAL(VRX_LEVEL_BRIGHTNESS_DOWN, vrx_level_key_of(224));
     TEST_ASSERT_EQUAL(VRX_LEVEL_SCREENSHOT, vrx_level_key_of(99));    // KEY_SYSRQ: Print Screen (plan 0048 D5)
     TEST_ASSERT_EQUAL(VRX_LEVEL_CAROUSEL, vrx_level_key_of(580));    // KEY_APPSELECT 0x244 (plan 0048 L7)
+    TEST_ASSERT_EQUAL(VRX_LEVEL_MEDIA_NEXT, vrx_level_key_of(163));        // KEY_NEXTSONG
+    TEST_ASSERT_EQUAL(VRX_LEVEL_MEDIA_PLAYPAUSE, vrx_level_key_of(164));   // KEY_PLAYPAUSE: the PocketTerm35's Fn+Y
+    TEST_ASSERT_EQUAL(VRX_LEVEL_MEDIA_PREVIOUS, vrx_level_key_of(165));    // KEY_PREVIOUSSONG
+    TEST_ASSERT_EQUAL(VRX_LEVEL_MEDIA_STOP, vrx_level_key_of(166));        // KEY_STOPCD
+    TEST_ASSERT_EQUAL(VRX_LEVEL_MEDIA_PLAYPAUSE, vrx_level_key_of(200));   // KEY_PLAYCD and KEY_PAUSECD toggle too
+    TEST_ASSERT_EQUAL(VRX_LEVEL_MEDIA_PLAYPAUSE, vrx_level_key_of(201));
+    TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(167));              // KEY_RECORD is no media key of ours
     TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(210));         // KEY_PRINT (AC Print) is left alone
     TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(30));   // KEY_A
     TEST_ASSERT_EQUAL(VRX_LEVEL_NONE, vrx_level_key_of(0));
@@ -27,6 +34,16 @@ static void test_repeat(void) {
     TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_SCREENSHOT));   // a held Print Screen is one shot, not thirty a second
     TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_CAROUSEL));
     TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_NONE));
+    TEST_ASSERT_FALSE(vrx_level_key_repeats(VRX_LEVEL_MEDIA_NEXT));   // a held Next is one track, not thirty
+}
+
+static void test_media_words(void) {
+    TEST_ASSERT_EQUAL_STRING("playpause", vrx_media_word(VRX_LEVEL_MEDIA_PLAYPAUSE));
+    TEST_ASSERT_EQUAL_STRING("next", vrx_media_word(VRX_LEVEL_MEDIA_NEXT));
+    TEST_ASSERT_EQUAL_STRING("previous", vrx_media_word(VRX_LEVEL_MEDIA_PREVIOUS));
+    TEST_ASSERT_EQUAL_STRING("stop", vrx_media_word(VRX_LEVEL_MEDIA_STOP));
+    TEST_ASSERT_NULL(vrx_media_word(VRX_LEVEL_VOLUME_UP));
+    TEST_ASSERT_NULL(vrx_media_word(VRX_LEVEL_NONE));
 }
 
 static void test_alt_tab(void) {
@@ -52,6 +69,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_keys);
     RUN_TEST(test_repeat);
+    RUN_TEST(test_media_words);
     RUN_TEST(test_alt_tab);
     RUN_TEST(test_brightness_step);
     return UNITY_END();

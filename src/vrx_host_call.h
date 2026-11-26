@@ -12,6 +12,18 @@
 // (cap bytes, e.g. "io.vrx.Host.ScreenOff"); -1: nothing usable came (the stream failed, closed or was silent).
 int vrx_host_call_fd(int fd, const char *method, int timeout_ms, char *error, size_t cap);
 
+// The same call with parameters: `params` is a JSON object's text (`{"key":"next"}`), or NULL for none.
+int vrx_host_call_fd_params(int fd, const char *method, const char *params, int timeout_ms, char *error, size_t cap);
+
+// The request `vrx_host_call_fd_params` writes, into `out` (cap bytes), the NUL that ends a Varlink message included in the count it
+// returns; -1 when it does not fit. Pure, so a host test reads what goes on the wire.
+int vrx_host_call_text(const char *method, const char *params, char *out, size_t cap);
+
+// A media key was pressed (io.vrx.Host.Media { key }): `key` is "playpause", "next", "previous" or "stop", and vrx-host raises the
+// intent the music service handles. Made from a thread of its own, like the screenshot; a key pressed while the last is in flight is
+// dropped.
+void vrx_host_media(const char *key);
+
 // Take a screenshot (io.vrx.Host.Screenshot) from a thread of its own, and return at once. vrx-host raises the intent that tells
 // the shell's toast; a failure is logged here. One call at a time: a key pressed while one is in flight is dropped (vrx-host serialises
 // them anyway, and a hung vrx-host must not stack threads).

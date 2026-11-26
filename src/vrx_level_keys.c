@@ -10,12 +10,26 @@ enum vrx_level_key vrx_level_key_of(uint32_t key) {
     case 115: return VRX_LEVEL_VOLUME_UP;
     case 224: return VRX_LEVEL_BRIGHTNESS_DOWN;
     case 225: return VRX_LEVEL_BRIGHTNESS_UP;
+    case 163: return VRX_LEVEL_MEDIA_NEXT;
+    case 164: case 200: case 201: return VRX_LEVEL_MEDIA_PLAYPAUSE;
+    case 165: return VRX_LEVEL_MEDIA_PREVIOUS;
+    case 166: return VRX_LEVEL_MEDIA_STOP;
     default: return VRX_LEVEL_NONE;
     }
 }
 
+const char *vrx_media_word(enum vrx_level_key key) {
+    switch (key) {
+    case VRX_LEVEL_MEDIA_PLAYPAUSE: return "playpause";
+    case VRX_LEVEL_MEDIA_NEXT: return "next";
+    case VRX_LEVEL_MEDIA_PREVIOUS: return "previous";
+    case VRX_LEVEL_MEDIA_STOP: return "stop";
+    default: return 0;
+    }
+}
+
 int vrx_level_key_repeats(enum vrx_level_key key) {
-    return key != VRX_LEVEL_NONE && key != VRX_LEVEL_SCREENSHOT && key != VRX_LEVEL_CAROUSEL;
+    return key != VRX_LEVEL_NONE && key != VRX_LEVEL_SCREENSHOT && key != VRX_LEVEL_CAROUSEL && !vrx_media_word(key);
 }
 
 int vrx_is_alt(uint32_t key) {
