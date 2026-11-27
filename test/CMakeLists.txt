@@ -210,3 +210,18 @@ target_link_libraries(
 )
 
 add_test(vrx_host_call_test vrx_host_call_test)
+
+# frame pacing for a vrx app: one frame per vblank, never an older one (idle-power audit)
+add_executable(vrx_vsync_test
+    vrx_vsync_test.c
+    ../src/vrx_vsync.c
+)
+
+target_include_directories(vrx_vsync_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_vsync_test
+    Unity
+)
+
+add_test(vrx_vsync_test vrx_vsync_test)

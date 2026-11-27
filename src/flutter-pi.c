@@ -62,6 +62,7 @@
 #include "window.h"
 #include "vrx_app_client.h"
 #include "vrx_kms.h"
+#include "vrx_vsync.h"
 
 #include "config.h"
 
@@ -543,7 +544,7 @@ static void vrx_on_semantics_update_trampoline(const FlutterSemanticsUpdate2 *up
 /// flip's CLOCK_MONOTONIC time and the refresh period, written on the
 /// platform thread, read on whichever thread the engine asks a frame on.
 static bool vrx_vsync;
-static _Atomic uint64_t vrx_vblank_flip_ns, vrx_vblank_period_ns;
+static _Atomic uint64_t vrx_vblank_flip_ns, vrx_vblank_period_ns, vrx_last_vblank_ns;
 
 /// Called on some flutter internal thread to request a frame,
 /// and also get the vblank timestamp of the pageflip preceding that frame.
@@ -570,22 +571,31 @@ UNUSED static void on_frame_request(void *userdata, intptr_t baton) {
 
     req->flutterpi = flutterpi;
     req->baton = baton;
+    // One frame per vblank (vrx_vsync.h): a request whose interval was
+    // already answered waits for the next vblank instead of spinning the
+    // engine, and the answered vblank never goes backwards.
     uint64_t now = get_monotonic_time();
-    uint64_t ref = atomic_load(&vrx_vblank_flip_ns), period = atomic_load(&vrx_vblank_period_ns);
-    if (vrx_vsync && ref && period) {
-        req->vblank_ns = ref + (now > ref ? (now - ref) / period : 0) * period;
-        req->next_vblank_ns = req->vblank_ns + period;
-    } else {
-        static bool said;
-        if (vrx_vsync && !said) {
-            LOG_DEBUG("vrx: no vblank phase from the compositor yet; frames use the request time\n");
-            said = true;
-        }
-        req->vblank_ns = now;
-        req->next_vblank_ns = req->vblank_ns + (1000000000.0 / compositor_get_refresh_rate(flutterpi->compositor));
+    uint64_t ref = vrx_vsync ? atomic_load(&vrx_vblank_flip_ns) : 0;
+    uint64_t period = vrx_vsync ? atomic_load(&vrx_vblank_period_ns) : 0;
+    static bool said;
+    if (vrx_vsync && !(ref && period) && !said) {
+        LOG_DEBUG("vrx: no vblank phase from the compositor yet; frames use the request time\n");
+        said = true;
     }
+    struct vrx_vsync_reply reply = vrx_vsync_plan(
+        ref, period, (uint64_t) (1000000000.0 / compositor_get_refresh_rate(flutterpi->compositor)),
+        atomic_load(&vrx_last_vblank_ns), now);
+    atomic_store(&vrx_last_vblank_ns, reply.vblank_ns);
+    req->vblank_ns = reply.vblank_ns;
+    req->next_vblank_ns = reply.next_vblank_ns;
 
-    if (flutterpi_runs_platform_tasks_on_current_thread(req->flutterpi)) {
+    if (reply.at_ns != 0) {
+        ok = flutterpi_post_platform_task_with_time(on_deferred_begin_frame, req, reply.at_ns / 1000 + 1);
+        if (ok != 0) {
+            LOG_ERROR("Couldn't defer signalling frame begin.\n");
+            goto fail_free_req;
+        }
+    } else if (flutterpi_runs_platform_tasks_on_current_thread(req->flutterpi)) {
         TRACER_INSTANT(req->flutterpi->tracer, "FlutterEngineOnVsync");
 
         engine_result =

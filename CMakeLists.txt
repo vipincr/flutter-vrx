@@ -180,6 +180,7 @@ add_executable(
   src/vrx_dim_plane.c
   src/vrx_resume.c
   src/vrx_vt.c
+  src/vrx_vsync.c
 )
 
 # flutterpi_module
