@@ -181,6 +181,7 @@ add_executable(
   src/vrx_resume.c
   src/vrx_vt.c
   src/vrx_vsync.c
+  src/vrx_edid.c
 )
 
 # flutterpi_module

@@ -65,6 +65,7 @@
 #include "vrx_light_standard.h"
 #include "vrx_resume.h"
 #include "vrx_dim_plane.h"
+#include "vrx_edid.h"
 #include "vrx_screen_light.h"
 #include "vrx_host_call.h"
 #include "vrx_ipc_send.h"
@@ -204,6 +205,7 @@ struct vrx_compositor {
     // over everything at partial alpha (DIM_ALPHA), or not at all
     enum { DIM_NONE, DIM_BACKLIGHT, DIM_ALPHA } dim;
     uint32_t active_prop;      // the CRTC's ACTIVE property: the screen's power
+    bool link_audio;           // the sink's EDID declares audio: screen off must keep the link up (vrx_edid.h)
     uint32_t primary_plane;    // the CRTC's primary plane
     // the dim plane (DIM_ALPHA): an overlay above the shell's, scanning
     // out a small black buffer stretched over the CRTC. The app's and the
@@ -308,6 +310,25 @@ static void connector_name(const drmModeConnector *conn, char *out, size_t cap) 
 }
 
 static bool conf_value(const char *path, const char *key, char *out, size_t cap);
+
+// Whether the connector's sink takes audio, from its EDID blob (vrx_edid.h).
+static bool connector_has_audio(int fd, uint32_t connector) {
+    bool audio = false;
+    drmModeObjectProperties *props = drmModeObjectGetProperties(fd, connector, DRM_MODE_OBJECT_CONNECTOR);
+    for (uint32_t i = 0; props && i < props->count_props && !audio; i++) {
+        drmModePropertyRes *p = drmModeGetProperty(fd, props->props[i]);
+        if (p && strcmp(p->name, "EDID") == 0 && props->prop_values[i]) {
+            drmModePropertyBlobRes *b = drmModeGetPropertyBlob(fd, (uint32_t) props->prop_values[i]);
+            if (b) {
+                audio = vrx_edid_has_audio(b->data, b->length);
+                drmModeFreePropertyBlob(b);
+            }
+        }
+        if (p) drmModeFreeProperty(p);
+    }
+    if (props) drmModeFreeObjectProperties(props);
+    return audio;
+}
 
 // The connector's "panel orientation" (Normal, Upside Down, Left Side
 // Up, Right Side Up), or "" when the kernel knows none.
@@ -540,6 +561,7 @@ static int kms_init(struct vrx_compositor *c, const char *device) {
         if (conn->modes[i].type & DRM_MODE_TYPE_PREFERRED) { mi = i; break; }
     }
     c->connector_id = conn->connector_id;
+    c->link_audio = connector_has_audio(c->drm_fd, c->connector_id);
     char orientation[32];
     panel_orientation(c->drm_fd, c->connector_id, orientation, sizeof orientation);
     c->upside_down = strcmp(orientation, "Upside Down") == 0;
@@ -2411,8 +2433,25 @@ static void screen_off_now(struct vrx_compositor *c, const char *why) {
     // the sequence counter is not meaningful across an off CRTC: the next
     // flip starts the record again instead of counting the dark as drops
     c->last_flip_ns = 0;
+    const char *how = "CRTC off";
     if (c->active_prop && c->mode_set) {
         drmModeAtomicReq *req = drmModeAtomicAlloc();
+        if (req && vrx_screen_off_mode(c->link_audio) == VRX_OFF_PLANES) {
+            // the link carries audio (HDMI): ACTIVE=0 would stop it and silence the speaker. The CRTC stays on and
+            // scans out black (the planes off, no modeset; the light is already at 0).
+            kplane_off(req, &c->kp_primary);
+            if (c->kp_shell.id) kplane_off(req, &c->kp_shell);
+            if (c->kp_dim.id) kplane_off(req, &c->kp_dim);
+            if (drmModeAtomicCommit(c->drm_fd, req, 0, NULL) == 0) {
+                how = "CRTC kept active, planes off: the link and its audio run on";
+                drmModeAtomicFree(req);
+                req = NULL;
+            } else {
+                fprintf(stderr, "[vrx-compositor] planes off: %s; turning the CRTC off instead\n", strerror(errno));
+                drmModeAtomicFree(req);
+                req = drmModeAtomicAlloc();
+            }
+        }
         if (req) {
             kadd(req, c->crtc_id, c->active_prop, 0);
             if (drmModeAtomicCommit(c->drm_fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL) != 0) {
@@ -2422,7 +2461,7 @@ static void screen_off_now(struct vrx_compositor *c, const char *why) {
         }
     }
     display_tell(c, -1);
-    fprintf(stderr, "[vrx-compositor] screen off (%s)\n", why);
+    fprintf(stderr, "[vrx-compositor] screen off (%s): %s\n", why, how);
     screen_report(c);
 }
 
@@ -2695,8 +2734,9 @@ static void screen_init(struct vrx_compositor *c) {
     if (c->bl_max == 0) mcu_light_open(c);
     if (c->bl_max <= 1) dim_init(c);
     c->dim = c->bl_max > 1 ? DIM_BACKLIGHT : c->dim_fb ? DIM_ALPHA : DIM_NONE;
-    fprintf(stderr, "[vrx-compositor] screen: light %s (max %d), DPMS %s, dims by %s\n",
+    fprintf(stderr, "[vrx-compositor] screen: light %s (max %d), DPMS %s, link audio %s, dims by %s\n",
             c->bl_map.mcu ? c->bl_map.dir : c->backlight[0] ? c->backlight : "none", c->bl_max, c->active_prop ? "yes" : "no",
+            c->link_audio ? "yes (screen off keeps the CRTC active)" : "no",
             c->dim == DIM_BACKLIGHT ? "the backlight" : c->dim == DIM_ALPHA ? "a black plane over the screen" : "nothing");
     screen_facts(c);
     light_open(c);

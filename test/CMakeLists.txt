@@ -225,3 +225,18 @@ target_link_libraries(
 )
 
 add_test(vrx_vsync_test vrx_vsync_test)
+
+# does the display link carry audio (screen off keeps it): the vc4 EDID test (idle-power/audio fix)
+add_executable(vrx_edid_test
+    vrx_edid_test.c
+    ../src/vrx_edid.c
+)
+
+target_include_directories(vrx_edid_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_edid_test
+    Unity
+)
+
+add_test(vrx_edid_test vrx_edid_test)
