@@ -34,6 +34,7 @@
   --size-qr_min: calc(18 * var(--mm));
   --size-drawer_pull_min: calc(27 * var(--mm));
   --size-level_bar: calc(36 * var(--mm));
+  --size-transport_button: calc(10 * var(--mm));
   --border-hairline: 2px;
   --border-regular: 3px;
   --border-thick: 4px;
