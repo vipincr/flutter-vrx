@@ -86,6 +86,7 @@ status_button = 4     # a glyph in the status strip, an indicator and not a targ
 qr_min = 18           # the smallest a QR code can be for a phone's camera to read
 drawer_pull_min = 27  # how far the quick drawer is pulled before it opens
 level_bar = 36        # the length of a level's bar: the on-screen level's (component.level_osd), a glance wide
+transport_button = 10 # a music player's large controls, previous, play or pause and next (component.transport): a thumb's, three and their gaps across the narrowest panel (43 mm)
 
 # How tall a control is (a button, a field, a list row), and so how tall its target is. Each is at least the touch floor
 # ([floor.touch_target]): the resolver raises one that is not, so no brand can make a control a finger misses.
@@ -122,6 +123,13 @@ none = 0              # no frame: a control that takes no tap (a disabled key) s
 
 # How many lines a text part may take before it is cut, a count of whole lines. A label is never cut inside its limit: it
 # wraps, and the row or control grows to hold it.
+[align]
+# Where a part's children sit along its row (a component's `align`, the flex main place): the one place that says a row of controls is centred,
+# leans to the start or the end, so a view never decides it. The values are the C table's (UI_DS_ALIGN_PLACE maps them to LVGL's).
+start = 0
+centre = 1
+end = 2
+
 [line_count]
 row_title = 3         # a list row's title: a long identifier in the UI face needs three lines on the 2.8" panel
 toast_label = 2       # a toast's words: a file name on a 480 px panel takes a second line; a toast has no control to reveal a cut, so it is never ellipsized
@@ -131,14 +139,25 @@ toast_label = 2       # a toast's words: a file name on a 480 px panel takes a s
 # 335 dp and held at every registered panel by the layout checks (vrx_check, and the host rig on LVGL). A frozen contract: a brand
 # does not set them, since they say what stays reachable and legible, never how it looks.
 #   drawer_scrolls: a drawer taller than its room scrolls (1); no control of it sits past the screen's edge. A taller panel never scrolls.
-#   tile_rows_min: a grid of tiles shows at least this many WHOLE rows; the tiles shrink to fit, never under the touch minimum
-#     ([floor.touch_target]), and the grid scrolls past them.
+#   pull_edge_clamps: a surface whose end belongs to a pull-to-close gesture (the quick drawer: an upward swipe past its end is the
+#     drawer's to close) stops dead at its end (1) instead of springing past it. A scrollable that is not such a surface keeps the system's
+#     overscroll ([micro.overscroll]); at (0) the drawer's content springs like any other. Both runtimes honour it: vrx_kit's
+#     VrxEdgeClamped (Flutter) and the drawer's scroll flags (LVGL, ui_kit).
+#   tile_min_mm: a grid of tiles draws every tile at least this wide in millimetres (the runtime's density turns it into pixels, never
+#     the other way): the columns are however many tiles of this size the width holds, shared out to fill it, and the grid scrolls
+#     past the rows that do not fit. A tile any smaller is hard to read and to aim at, and a screen with a few apps is not made to
+#     show them tiny. It outranks tile_rows_min.
+#   tile_rows_min: a grid of tiles shows at least this many WHOLE rows where the tiles can still be tile_min_mm; the tiles shrink to fit,
+#     never under tile_min_mm, never under the touch minimum ([floor.touch_target]) and never under what holds the smallest glyph above two
+#     lines of name (a tile too short for its glyph drops it, and a grid of names in one size has no hierarchy), and the grid scrolls past them.
 #   entry_title_lines_min: a text entry draws its title above the keyboard only where this many whole lines fit; the field's own
 #     hint says what it is for, and an error is never dropped.
 #   digits_min_mm: the clock face's digits are never shorter than this; the rows under them scroll instead of shrinking the time away.
 
 [layout]
 drawer_scrolls = 1
+pull_edge_clamps = 1
+tile_min_mm = 14
 tile_rows_min = 2
 entry_title_lines_min = 1
 digits_min_mm = 14
@@ -735,6 +754,19 @@ fallback = ["Noto Sans Math", "Noto Music"]
 # characters are in the comment. A code point that no face of the package has is refused by the checks (leave it out or add a
 # face). Left out because no face has it: U+2103, U+2109, U+210F (degree Celsius, degree Fahrenheit, h-bar), U+2300 (diameter
 # sign), U+23FB-23FC (power symbols).
+[glyphs]
+# The groups of [glyphs.symbols] a text or mono face carries itself (the language the UI is written in: the Latin script with its
+# typographic punctuation). Every other group is drawn from the face of the same pixel size that rides behind it (vrx_symbols_<px>,
+# from the UI face's regular weight first and the fallback faces after it), so a symbol is stored once a size and not once a weight.
+# Owner, 2026-11-28: the compiled fonts took 1.5 MB of a 16 MB board's PSRAM (the image carries only what the device uses). A group
+# a board draws in its own weight is a brand's call: it lists the group here, and pays for it in every face.
+carried = ["latin1", "punctuation"]
+# From this pixel size up a face is stored at 2 bits a pixel instead of 4 (make_text_font.bpp_of). Checked 2026-11-28 by eye on
+# tmp/screens/bpp-compare.png: the same line of Fira Sans at 53 px and at 28 px, rendered at 16 and at 4 coverage levels (FreeType's
+# render quantised the way lv_font_conv does it), with the 53 px edges enlarged 3x: no banding shows at 294 PPI. The threshold is
+# an eye's call, not a derivation; a brand whose faces band at its density raises it.
+two_bit_from_px = 28
+
 [glyphs.symbols]
 latin1       = "00A0-00FF"                      # Latin-1 Supplement: µ ± × ÷ é ü ñ ß ø ° ¼ ½ ¾ and the rest
 greek        = "0391-03A1 03A3-03A9 03B1-03C9"  # ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψω
@@ -2561,6 +2593,79 @@ handle = { opacity = "opacity_permille.disabled" }
 disabled = { track = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, active_track = { opacity = "opacity_permille.opaque" }, handle = { opacity = "opacity_permille.opaque" } }
 [component.slider.tier.epaper]
 disabled = { track = { border = "border_px.hairline", border_colour = "colour.text_secondary", opacity = "opacity_permille.opaque" }, active_track = { opacity = "opacity_permille.opaque" }, handle = { opacity = "opacity_permille.opaque" } }
+
+[component.seek_bar]
+# A player's position (owner, 2026-11-27: "a proper music player with a playback bar, controls, next/previous/seek bar"): the time
+# played, the slider that is its bar, and the time left, in one row. The bar is a slider component of its own (a part a person
+# acts on has a focus state, [floor.control_part]); the row only fixes how they sit: a finger's height, one spacing step between.
+# The Flutter Music player and the MCU one draw it from this spec, so a seek bar looks and steps the same on every board.
+parts = ["container", "time"]
+interactive = false
+[component.seek_bar.base]
+container = { height = "control_mm.sm", gap = "spacing_mm.sm" }
+time = { type = "type.subtext", colour = "colour.text_secondary" }
+[component.seek_bar.variant.plain]
+[component.seek_bar.size.md]
+[component.seek_bar.state.rest]
+
+[component.transport]
+# A player's large controls: previous, play or pause (the filled one) and next, a thumb across (size_mm.transport_button), a
+# hairline's outline, a spacing step between. The glyph is icon_mm.lg. Previous and next restart or step the queue; the pause and
+# the play are one control whose glyph says what a press does.
+parts = ["container", "button", "play", "focus_ring"]
+interactive = true
+[component.transport.base]
+container = { gap = "spacing_mm.md", hit = "size_mm.transport_button", align = "align.centre" }
+button = { hit = "size_mm.transport_button", radius = "radius_mm.pill", border = "border_px.hairline", border_colour = "colour.outline", colour = "colour.text", size = "icon_mm.lg", motion = "micro.press" }
+play = { hit = "size_mm.transport_button", radius = "radius_mm.pill", fill = "colour.primary", colour = "colour.on_primary", size = "icon_mm.lg", motion = "micro.press" }
+[component.transport.variant.plain]
+[component.transport.size.md]
+[component.transport.state.rest]
+[component.transport.state.hover]
+button = { layer = "colour.primary", layer_opacity = "opacity_permille.hover" }
+[component.transport.state.pressed]
+button = { layer = "colour.primary", layer_opacity = "class.pressed_layer_permille" }
+[component.transport.state.focus]
+focus_ring = { colour = "colour.focus", stroke = "border_px.regular", offset = "spacing_mm.xs" }
+[component.transport.state.disabled]
+button = { colour = "colour.text_secondary" }
+play = { fill = "colour.page", colour = "colour.text_secondary" }
+[component.transport.tier.epaper]
+disabled = { button = { border_colour = "colour.text_secondary" } }
+
+[component.search_bar]
+# What has been typed to find something, drawn as a search field: the search glyph, the query and a clear control (owner, 2026-11-27: one
+# launcher design on both runtimes). The Flutter kit's VrxSearchBar and ui_kit's ui_search_field draw it from this spec. The typing comes
+# from the keyboard (a typed key on a screen's own controls starts the query) or from a touch on the "Search apps" line, so the bar is
+# drawn only while the query is not empty or a touch opened it; it is never a stop of the focus ring (Escape clears it). The clear control
+# after the query is a component.icon_button, which owns its states (a finger's control; keys clear with Escape), so the bar itself is
+# not interactive. A board with no text input draws neither the bar nor the line.
+parts = ["container", "icon", "input"]   # the search glyph, and the query as the input line (the part names are shared: the standard holds 32 at most)
+interactive = false
+[component.search_bar.base]
+container = { fill = "colour.surface", radius = "radius_mm.md", border = "border_px.hairline", border_colour = "colour.outline", pad_x = "spacing_mm.sm", pad_y = "spacing_mm.xs", height = "control_mm.sm", gap = "spacing_mm.sm" }
+icon = { size = "icon_mm.md", colour = "colour.text_secondary" }
+input = { type = "type.body", colour = "colour.text" }
+[component.search_bar.variant.plain]
+[component.search_bar.size.md]
+[component.search_bar.state.rest]
+[component.search_bar.state.disabled]
+container = { opacity = "opacity_permille.disabled" }
+
+[component.battery_saver]
+# The one control for the system's low-power mode (the power work, 2026-11-28): the quick drawer and the Settings page both draw it,
+# in every runtime, so the words and the look are spelled once. It is a list_tile whose leading glyph is the leaf, whose title is
+# "Battery saver" and whose trailing value is "On" or "Off" (the widest, "Off", is what the row lays itself out for, so a flip never
+# moves it). Its state is vrx-host's `low_power` fact, never the control's memory of a press: the host also turns the mode on at the
+# battery's warn zone, and a press asks for the opposite. Offered only where the board has low-power knobs. The row only fixes its
+# height, a finger's; the glyph, the title and the value are the list_tile's parts, which own the focus and press states.
+parts = ["container"]
+interactive = false
+[component.battery_saver.base]
+container = { height = "control_mm.sm" }
+[component.battery_saver.variant.plain]
+[component.battery_saver.size.md]
+[component.battery_saver.state.rest]
 
 [component.level_osd]
 # The on-screen level (plan 0037 D5): what a key press or a change made away from the drawer shows, for [transition] osd_ms, over the
