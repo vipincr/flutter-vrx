@@ -28,12 +28,8 @@ void vrx_screen_light_open(struct vrx_screen_light *sl, const struct vrx_screen_
 }
 
 uint16_t vrx_screen_light_target(const struct vrx_screen_light *sl) {
-    uint16_t v = sl->stored < sl->floor ? sl->floor : sl->stored;
-    uint16_t ceiling = (uint16_t) (sl->floor + ((uint32_t) (VRX_LIGHT_FULL - sl->floor) * sl->cap + 500) / 1000);
-    v = v > ceiling ? ceiling : v;
-    // the splash's ceiling, never under the floor and never above what the person has
-    if (sl->limit && v > sl->limit) v = sl->limit < sl->floor ? sl->floor : sl->limit;
-    return v;
+    // the rule is libvrx-light's (vrx_light_target): the one copy, shared with the LVGL runtime and vrx-host
+    return vrx_light_target(sl->stored, sl->floor, sl->cap, sl->limit);
 }
 
 static void retarget(struct vrx_screen_light *sl, uint32_t now_ms, uint32_t ms) {
