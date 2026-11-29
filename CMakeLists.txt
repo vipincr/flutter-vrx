@@ -126,6 +126,8 @@ if(VRX_LIGHT_SOURCE_DIR)
     ${VRX_LIGHT_SOURCE_DIR}/src/light_table.c
     ${VRX_LIGHT_SOURCE_DIR}/src/light_resume.c
     ${VRX_LIGHT_SOURCE_DIR}/src/light_mcu_proto.c
+    ${VRX_LIGHT_SOURCE_DIR}/src/light_display.c
+    ${VRX_LIGHT_SOURCE_DIR}/chip/linux/light_display_link.c
     ${VRX_LIGHT_SOURCE_DIR}/chip/linux/light_sysfs.c
     ${VRX_LIGHT_SOURCE_DIR}/chip/linux/light_mcu.c
   )
@@ -177,6 +179,7 @@ add_executable(
   src/vrx_level_keys.c
   src/vrx_display_conf.c
   src/vrx_screen_light.c
+  src/vrx_display_port.c
   src/vrx_dim_plane.c
   src/vrx_resume.c
   src/vrx_vt.c

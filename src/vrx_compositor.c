@@ -57,6 +57,7 @@
 #include <xf86drmMode.h>
 #include <systemd/sd-bus.h>
 
+#include <vrx_light/vrx_light_display.h>
 #include <vrx_light/vrx_light_mcu.h>
 #include <vrx_light/vrx_light_sysfs.h>
 
@@ -67,6 +68,7 @@
 #include "vrx_dim_plane.h"
 #include "vrx_edid.h"
 #include "vrx_screen_light.h"
+#include "vrx_display_port.h"
 #include "vrx_host_call.h"
 #include "vrx_ipc_send.h"
 #include "vrx_display_conf.h"
@@ -82,6 +84,21 @@
 // applet at once (the shell, residents, Home's tiles warmed up: eleven on
 // 0.1.0077), and 8 refused the shell's restart on the bench
 #define MAX_APPS 32
+
+// epoll tags: the high bits mark the kind, a client tag also carries its
+// socket fd so an event queued for a slot that was dropped (and maybe
+// reused) in the same batch is recognised and ignored.
+#define TAG_LISTENER  0xFFFFFFFFFFFFFFFEull
+#define TAG_LIBINPUT  0xFFFFFFFFFFFFFFFDull
+#define TAG_DRM       0xFFFFFFFFFFFFFFFCull
+#define TAG_REPEAT    0xFFFFFFFFFFFFFFFBull
+#define TAG_LIGHT     0xFFFFFFFFFFFFFFF9ull
+#define TAG_BUS       0xFFFFFFFFFFFFFFF8ull
+#define TAG_SIGNAL    0xFFFFFFFFFFFFFFF6ull
+#define TAG_SLEEPACK  0xFFFFFFFFFFFFFFF4ull
+#define TAG_DISPLAY   0xFFFFFFFFFFFFFFF3ull
+#define TAG_UDEV      0xFFFFFFFFFFFFFFF2ull
+#define CLIENT_TAG(slot, fd) (((uint64_t) (uint32_t) (fd) << 32) | (uint32_t) (slot))
 
 // the dim plane's black buffer, stretched over the whole CRTC
 #define DIM_FB_SIZE 64
@@ -187,13 +204,19 @@ struct vrx_compositor {
     char backlight[96];        // /sys/class/backlight/<name>, "" = none
     int bl_max;                // its max_brightness, 0 = no backlight (an MCU light: the protocol's 100)
     struct vrx_light bl_map;   // the backlight's levels against perceived brightness
+    // The light's one writer (plan 0049): libvrx-light's struct vrx_display writes it and writes it again after the device behind it
+    // restarted; the port is what the screen report reads. `display_ok`: a light (a kernel backlight or an MCU's) is there to write.
+    struct vrx_display display;
+    bool display_ok;
+    struct vrx_display_port port;
+    struct udev_monitor *umon; // DRM hotplug and the MCU's tty node coming back
+    char mcu_link[96];         // the MCU's tty as the image names it (/dev/vrx-mcu-<link>), "" = the light is not an MCU's
     struct vrx_screen_light light;
     int light_fd;              // timerfd: a fade's steps, every LIGHT_STEP_MS while one runs
     bool fade_ok;              // this screen can fade: a dimmable light, or a dim plane on the full tier
     bool handoff_wait;         // the first frame waits for the light to be down (plan 0033 D5)
     bool off_pending;          // the screen goes off when the light is down (screen_off_why)
     char off_why[24];
-    bool shutdown_dip;         // the system is going down: release our logind delay when the light is down
     uint32_t resume_deadline_ms;  // after a resume, light at the latest then; 0 = not waiting
     // the resume's presentation (vrx plan 0034): the splash drawn in the dark before the system sleeps, lit on the wake
     struct vrx_resume resume;
@@ -241,7 +264,6 @@ struct vrx_compositor {
     bool light_after_flip;     // waking: light once the newest frame is up
     // the system bus: PrepareForSleep, so apps hear the system sleep
     sd_bus *bus;
-    int bl_level;              // the backlight level last written, -1 = none yet
     int sig_fd;                // SIGTERM / SIGINT stop; SIGUSR1 writes the flip ring
     // input facts for the kit (plan 0013 D6, D7): touchscreens and
     // keyboards present, by udev's classification; a device's kinds are
@@ -1663,7 +1685,7 @@ static void client_handle(struct vrx_compositor *c, int slot,
         }
         case VRX_MSG_SCREEN: {
             struct vrx_msg_screen *m = payload;
-            if (h->length < sizeof *m) goto bad;
+            if (h->length < VRX_MSG_SCREEN_ORDER_SIZE) goto bad;
             // vrx-host's word (plan 0023 D1): its idle chain, the lid, the
             // power key, a resume, a home app's On/Off
             if (m->on) {
@@ -2117,21 +2139,27 @@ static int sysfs_int(const char *dir, const char *what) {
     return v;
 }
 
-// The light's one Linux writer is libvrx-light's: a kernel backlight (which it also unblanks when it came up powered down, which a
-// bare `brightness` write leaves dark: bench 2026-11-19, the PW-SH7) or the MCU's serial link when the image declares the light
-// as an MCU's (vrx_light_mcu.h; the PocketTerm35's keyboard RP2040).
-static void backlight_set(struct vrx_compositor *c, int level) {
-    if (level == c->bl_level) return;
-    if (!c->bl_map.mcu) {
-        if (!c->backlight[0]) return;
-        if (!c->bl_map.dir[0]) snprintf(c->bl_map.dir, sizeof c->bl_map.dir, "%s", c->backlight);
-    }
-    const int rc = vrx_light_write_level(&c->bl_map, level);
-    if (rc < 0) {
-        fprintf(stderr, "[vrx-compositor] %s: %s\n", c->bl_map.dir, strerror(-rc));
-        return;
-    }
-    c->bl_level = level;
+// The light's one Linux writer is libvrx-light's struct vrx_display (plan 0049): a kernel backlight (which it also unblanks when it came
+// up powered down, which a bare `brightness` write leaves dark: bench 2026-11-19, the PW-SH7) or the MCU's serial link when the image
+// declares the light as an MCU's (vrx_light_mcu.h; the PocketTerm35's keyboard RP2040). Whether a write is due is its call, by the
+// device's generation: nothing here remembers what the device holds, so a device that restarted behind us is written again.
+static int display_write(void *ctx, bool lit, int level) {
+    struct vrx_compositor *c = ctx;
+    if (!c->display_ok) return 0;
+    const struct vrx_display_want want = { .lit = lit, .level = level };
+    return vrx_display_apply(&c->display, &want);
+}
+
+static int display_restarted(void *ctx, const char *cause) {
+    struct vrx_compositor *c = ctx;
+    if (!c->display_ok) return 0;
+    fprintf(stderr, "[vrx-compositor] display: the light is written again (%s)\n", cause);
+    return vrx_display_restarted(&c->display, cause);
+}
+
+static void display_failed(void *ctx, int err) {
+    const struct vrx_compositor *c = ctx;
+    fprintf(stderr, "[vrx-compositor] %s: %s\n", c->bl_map.dir, strerror(-err));
 }
 
 // Show the dim plane at `alpha` over the whole CRTC, or take it off at 0.
@@ -2150,10 +2178,11 @@ static void dim_show(struct vrx_compositor *c, uint64_t alpha) {
 static void light_apply(void *ctx, uint16_t shown) {
     struct vrx_compositor *c = ctx;
     if (c->dim == DIM_BACKLIGHT) {
-        backlight_set(c, shown ? vrx_light_level(&c->bl_map, shown) : 0);
+        const int level = shown ? vrx_light_level(&c->bl_map, shown) : 0;
+        vrx_display_port_show(&c->port, level > 0, level);
         return;
     }
-    backlight_set(c, shown ? c->bl_max : 0);
+    vrx_display_port_show(&c->port, shown > 0, shown ? c->bl_max : 0);
     // dark is the panel going off, not a black plane: the plane keeps its last alpha. A lit screen never goes black
     // (vrx_dim_plane_alpha), and the settled alpha is logged so a bench reading can tell the plane from a dead light.
     if (c->dim == DIM_ALPHA && shown) {
@@ -2314,10 +2343,6 @@ static void light_settled(struct vrx_compositor *c) {
         c->off_pending = false;
         screen_off_now(c, c->off_why);
     }
-    if (c->shutdown_dip) {
-        c->shutdown_dip = false;
-        sleep_release(c);
-    }
     if (c->resume.stage == VRX_RESUME_PARKING) resume_dark(c);
     else if (c->resume.stage == VRX_RESUME_DIPPING) resume_dipped(c);
 }
@@ -2326,7 +2351,10 @@ static void light_settled(struct vrx_compositor *c) {
 static void light_go(struct vrx_compositor *c, bool lit, uint32_t ms) {
     vrx_screen_light_go(&c->light, now_ms(), lit, c->fade_ok ? ms : 0);
     light_timer(c);
-    if (!c->light.fade.active) light_settled(c);
+    if (!c->light.fade.active) {
+        screen_report(c);
+        light_settled(c);
+    }
 }
 
 // Light the screen at the person's brightness (not while it is off or going off).
@@ -2347,7 +2375,10 @@ static void light_tick(struct vrx_compositor *c) {
         screen_light(c, VRX_STD_THROUGH_DARK_IN_MS);
     }
     light_timer(c);
-    if (!c->light.fade.active) light_settled(c);
+    if (!c->light.fade.active) {
+        screen_report(c);
+        light_settled(c);
+    }
 }
 
 // The person's brightness, per mille and perceived (the wire's unit; each UI maps it to its own slider),
@@ -2359,11 +2390,15 @@ static int screen_brightness(const struct vrx_compositor *c) {
 // Tell the controller what the screen is now (vrx plan 0015 D12): its
 // facts carry it to Matter. Sent only on a change.
 static void screen_report(struct vrx_compositor *c) {
-    if (c->controller < 0) return;
-    struct vrx_msg_screen m = { .on = !c->dark, .brightness = screen_brightness(c) };
-    if (c->reported_screen_valid && m.on == c->reported_screen.on && m.brightness == c->reported_screen.brightness) return;
+    // what was applied, not what is being faded to: a fade's steps are not reported, its end is (light_tick, light_go)
+    if (c->light.fade.active && c->reported_screen_valid) return;
+    struct vrx_msg_screen m = { .on = !c->dark, .brightness = screen_brightness(c), .lit = c->port.lit, .level = c->port.level,
+                                .panel = c->port.panel };
+    if (c->reported_screen_valid && memcmp(&m, &c->reported_screen, sizeof m) == 0) return;
     c->reported_screen = m;
     c->reported_screen_valid = true;
+    screen_facts(c);   // /run/vrx-ui/screen carries the same state for vrx-host's energy reader
+    if (c->controller < 0) return;
     client_send(c, c->apps[c->controller].fd, VRX_MSG_SCREEN, &m, sizeof m, -1);
 }
 
@@ -2434,6 +2469,7 @@ static void screen_off_now(struct vrx_compositor *c, const char *why) {
     // flip starts the record again instead of counting the dark as drops
     c->last_flip_ns = 0;
     const char *how = "CRTC off";
+    bool planes_kept = false;
     if (c->active_prop && c->mode_set) {
         drmModeAtomicReq *req = drmModeAtomicAlloc();
         if (req && vrx_screen_off_mode(c->link_audio) == VRX_OFF_PLANES) {
@@ -2444,6 +2480,7 @@ static void screen_off_now(struct vrx_compositor *c, const char *why) {
             if (c->kp_dim.id) kplane_off(req, &c->kp_dim);
             if (drmModeAtomicCommit(c->drm_fd, req, 0, NULL) == 0) {
                 how = "CRTC kept active, planes off: the link and its audio run on";
+                planes_kept = true;
                 drmModeAtomicFree(req);
                 req = NULL;
             } else {
@@ -2460,6 +2497,7 @@ static void screen_off_now(struct vrx_compositor *c, const char *why) {
             drmModeAtomicFree(req);
         }
     }
+    vrx_display_port_panel(&c->port, c->active_prop && c->mode_set ? (planes_kept ? VRX_PANEL_PLANES_OFF : VRX_PANEL_DPMS_OFF) : VRX_PANEL_ON);
     display_tell(c, -1);
     fprintf(stderr, "[vrx-compositor] screen off (%s): %s\n", why, how);
     screen_report(c);
@@ -2476,6 +2514,7 @@ static void display_on(struct vrx_compositor *c, const char *why) {
     }
     if (!c->dark) return;
     c->dark = false;
+    vrx_display_port_panel(&c->port, VRX_PANEL_ON);
     display_tell(c, -1);
     if (c->active_prop && c->mode_set) {
         c->wake_pending = true;
@@ -2573,6 +2612,10 @@ static void screen_facts(const struct vrx_compositor *c) {
         return;
     }
     fprintf(f, "dim=%s\n", names[c->dim]);
+    // the applied state (plan 0049 D5): what was written to the light and what the CRTC is doing
+    fprintf(f, "lit=%d\n", c->port.lit);
+    fprintf(f, "level=%d\n", c->port.level);
+    fprintf(f, "panel=%s\n", vrx_display_port_panel_name(c->port.panel));
     // input facts (plan 0013 D6, D7): the kit floors touch targets only
     // where a finger can touch, and the on-screen keyboard steps aside
     // where a physical one is plugged in
@@ -2661,6 +2704,76 @@ static void dim_init(struct vrx_compositor *c) {
             c->shell_plane);
 }
 
+// The device behind the light restarted or came back: the library writes the last order again. One door for every cause.
+static void display_restart(struct vrx_compositor *c, const char *cause) {
+    vrx_display_port_restarted(&c->port, cause);
+}
+
+// Watch the MCU's link for its start line. A link that was hung up and reopened has a new fd, so this adds whatever is there.
+static void display_watch(struct vrx_compositor *c) {
+    const int fd = c->display_ok ? vrx_display_event_fd(&c->display) : -1;
+    if (fd < 0) return;
+    struct epoll_event ev = { .events = EPOLLIN, .data.u64 = TAG_DISPLAY };
+    if (epoll_ctl(c->epoll_fd, EPOLL_CTL_ADD, fd, &ev) != 0 && errno != EEXIST)
+        fprintf(stderr, "[vrx-compositor] display: the MCU link is not watched: %s\n", strerror(errno));
+}
+
+// The MCU said something: its start line is a restart (a program reload keeps the tty open), a hang-up is for udev to end.
+static void display_readable(struct vrx_compositor *c) {
+    const int rc = vrx_display_read_events(&c->display);
+    if (rc == 1) {
+        display_restart(c, "mcu-up");
+    } else if (rc < 0) {
+        fprintf(stderr, "[vrx-compositor] display: the MCU link hung up (%s); the light is written again when its node is back\n",
+                strerror(-rc));
+    }
+}
+
+// What the light is at start: the splash's level, adopted as the order, so the fade down to the handoff starts from the real light;
+// then the library's own start event, which writes it once on this generation.
+static void display_start(struct vrx_compositor *c) {
+    if (!c->display_ok) return;
+    const int level = light_read_level(c);
+    vrx_display_port_show(&c->port, level > 0, level > 0 ? level : 0);
+    display_restart(c, "start");
+}
+
+// uevents: a DRM hotplug and the MCU's node coming back. Both are restarts of what the light sits behind.
+static void udev_readable(struct vrx_compositor *c) {
+    struct udev_device *u;
+    while ((u = udev_monitor_receive_device(c->umon))) {
+        const char *sub = udev_device_get_subsystem(u), *act = udev_device_get_action(u);
+        if (sub && act && strcmp(sub, "drm") == 0) {
+            const char *hot = udev_device_get_property_value(u, "HOTPLUG");
+            if (hot && strcmp(hot, "1") == 0) display_restart(c, "hotplug");
+        } else if (sub && act && strcmp(sub, "tty") == 0 && strcmp(act, "add") == 0 && c->mcu_link[0]) {
+            struct udev_list_entry *e;
+            bool ours = false;
+            udev_list_entry_foreach(e, udev_device_get_devlinks_list_entry(u)) {
+                if (strcmp(udev_list_entry_get_name(e), c->mcu_link) == 0) ours = true;
+            }
+            if (ours) {
+                const int rc = vrx_display_reopen(&c->display);
+                if (rc < 0) fprintf(stderr, "[vrx-compositor] display: %s did not reopen: %s\n", c->mcu_link, strerror(-rc));
+                else display_watch(c);
+            }
+        }
+        udev_device_unref(u);
+    }
+}
+
+static void udev_start(struct vrx_compositor *c) {
+    struct udev *udev = udev_new();
+    if (!udev) return;
+    c->umon = udev_monitor_new_from_netlink(udev, "udev");
+    if (!c->umon) { udev_unref(udev); return; }
+    udev_monitor_filter_add_match_subsystem_devtype(c->umon, "drm", NULL);
+    udev_monitor_filter_add_match_subsystem_devtype(c->umon, "tty", NULL);
+    udev_monitor_enable_receiving(c->umon);
+    struct epoll_event ev = { .events = EPOLLIN, .data.u64 = TAG_UDEV };
+    epoll_ctl(c->epoll_fd, EPOLL_CTL_ADD, udev_monitor_get_fd(c->umon), &ev);
+}
+
 static void light_open(struct vrx_compositor *c) {
     // the backlight's levels against perceived brightness: read from the board (libvrx-light)
     bool mapped = false;
@@ -2676,6 +2789,10 @@ static void light_open(struct vrx_compositor *c) {
         // a light that is on or off: on is full, which is what a first start stores
         mapped = vrx_light_init_scale(&c->bl_map, VRX_LIGHT_SCALE_LINEAR, c->bl_max) == 0;
     }
+    // the light the display writer wraps: the MCU's link is open already; a kernel backlight is named here when its levels were not read
+    if (!c->bl_map.mcu && c->backlight[0] && !c->bl_map.dir[0]) snprintf(c->bl_map.dir, sizeof c->bl_map.dir, "%s", c->backlight);
+    c->display_ok = c->bl_map.mcu || c->bl_map.dir[0];
+    if (c->display_ok) vrx_display_init(&c->display, &c->bl_map);
     struct vrx_screen_light_ops ops = { .read_level = light_read_level, .read_stored = light_read_stored,
                                         .write_stored = light_write_stored, .apply = light_apply, .ctx = c };
     vrx_screen_light_open(&c->light, &ops, mapped ? &c->bl_map : NULL, VRX_STD_LIGHT_FLOOR_PERMILLE);
@@ -2692,6 +2809,7 @@ static void light_open(struct vrx_compositor *c) {
     c->fade_ok = c->dim == DIM_BACKLIGHT || (c->dim == DIM_ALPHA && strcmp(tier, "full") == 0);
     fprintf(stderr, "[vrx-compositor] light: %u/1000 stored, shown %u, floor %u, fades %s\n", c->light.stored,
             c->light.shown, c->light.floor, c->fade_ok ? "yes" : "no (a cut)");
+    display_start(c);
 }
 
 // The light the image declares as an MCU's (/usr/share/vrx/light, `mcu:<link>`): on success bl_map is the open link and bl_max its
@@ -2701,6 +2819,7 @@ static void mcu_light_open(struct vrx_compositor *c) {
     const int rc = vrx_light_open_declared(&c->bl_map, NULL);
     if (rc == 0) {
         c->bl_max = c->bl_map.max;
+        snprintf(c->mcu_link, sizeof c->mcu_link, "%s", c->bl_map.dir);
         fprintf(stderr, "[vrx-compositor] light: the MCU on %s owns the backlight and answers the vrx light protocol\n", c->bl_map.dir);
     } else if (rc == -EPROTONOSUPPORT) {
         fprintf(stderr, "[vrx-compositor] light: the declared MCU does not answer the vrx light protocol (B? and V?; the stock "
@@ -2715,7 +2834,9 @@ static void screen_init(struct vrx_compositor *c) {
     c->light_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
     c->sleep_inhibit_fd = -1;
     vrx_resume_init(&c->resume, VRX_STD_RESUME_ESSENTIALS_MAX_MS);
-    c->bl_level = -1;
+    const struct vrx_display_port_ops port_ops = { .write = display_write, .restarted = display_restarted,
+                                                   .failed = display_failed, .ctx = c };
+    vrx_display_port_init(&c->port, &port_ops);
     DIR *d = opendir("/sys/class/backlight");
     if (d) {
         struct dirent *e;
@@ -2791,11 +2912,16 @@ static int on_prepare_for_sleep(sd_bus_message *m, void *userdata, sd_bus_error 
         fprintf(stderr, "[vrx-compositor] the system is going to sleep: applets told\n");
         struct itimerspec t = { .it_value = { .tv_sec = 1 } };
         if (c->sleep_ack_fd >= 0) timerfd_settime(c->sleep_ack_fd, 0, &t, NULL);
-        // the light is down well inside that second, and then the splash goes on the glass (plan 0034 D5)
-        if (!c->dark && !c->off_pending && c->mode_set && c->fade_ok) vrx_resume_sleep(&c->resume, inputs_now(c));
-        light_go(c, false, VRX_STD_THROUGH_DARK_OUT_MS);
+        // vrx-host has ordered the screen off before it suspends (cascade.rs), so the light is down already; only the resume's splash
+        // (plan 0034 D5) has a reason to take it down here: the light is down well inside that second, and then the splash goes on the glass
+        if (!c->dark && !c->off_pending && c->mode_set && c->fade_ok) {
+            vrx_resume_sleep(&c->resume, inputs_now(c));
+            light_go(c, false, VRX_STD_THROUGH_DARK_OUT_MS);
+        }
     } else {
         fprintf(stderr, "[vrx-compositor] the system woke\n");
+        // the device behind the light may have lost its state in the sleep: the library writes the last order again
+        display_restart(c, "resume");
         sleep_delay_take(c);
         if (vrx_resume_wake(&c->resume, now_ms(), inputs_now(c)) == VRX_RESUME_LIGHT_SPLASH) {
             // the splash is up: lit to its own level, held until the essentials are back (resume_check), then through dark
@@ -2803,32 +2929,25 @@ static int on_prepare_for_sleep(sd_bus_message *m, void *userdata, sd_bus_error 
             vrx_screen_light_limit(&c->light, now_ms(), VRX_STD_RESUME_SPLASH_LEVEL_PERMILLE, 0);
             screen_light(c, VRX_STD_THROUGH_DARK_IN_MS);
             resume_check(c);
-        } else if (!c->dark && !c->off_pending) {
-            // resume: the light comes up on the first frame after it, or when none comes
-            c->light_after_flip = true;
-            c->resume_deadline_ms = now_ms() + RESUME_WAIT_MS;
-            light_timer(c);
         }
     }
     return 0;
 }
 
-// The system is going down (start) or the shutdown was called off. The light is down before logind
-// goes on, and our delay is released the moment it is, not a second later.
+// The system is going down (start) or the shutdown was called off. The light is not ours to take down here: vrx-host orders the screen
+// off before it powers off (VRX_POWER_OFF_DARKEN, Screen(false)) and on again if the shutdown is called off. Our delay is released
+// at once, and taken again when the shutdown is called off.
 static int on_prepare_for_shutdown(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     (void) ret_error;
     struct vrx_compositor *c = userdata;
     int start = 0;
     if (sd_bus_message_read(m, "b", &start) < 0) return 0;
     if (start) {
-        fprintf(stderr, "[vrx-compositor] the system is going down: the light goes first\n");
-        c->shutdown_dip = true;
-        light_go(c, false, VRX_STD_THROUGH_DARK_OUT_MS);
+        fprintf(stderr, "[vrx-compositor] the system is going down\n");
+        sleep_release(c);
     } else {
         fprintf(stderr, "[vrx-compositor] the shutdown was called off\n");
-        c->shutdown_dip = false;
         sleep_delay_take(c);
-        screen_light(c, VRX_STD_THROUGH_DARK_IN_MS);
     }
     return 0;
 }
@@ -3117,18 +3236,6 @@ static void li_dispatch(struct vrx_compositor *c) {
 
 // ─── main loop ────────────────────────────────────────────────────────────
 
-// epoll tags: the high bits mark the kind, a client tag also carries its
-// socket fd so an event queued for a slot that was dropped (and maybe
-// reused) in the same batch is recognised and ignored.
-#define TAG_LISTENER  0xFFFFFFFFFFFFFFFEull
-#define TAG_LIBINPUT  0xFFFFFFFFFFFFFFFDull
-#define TAG_DRM       0xFFFFFFFFFFFFFFFCull
-#define TAG_REPEAT    0xFFFFFFFFFFFFFFFBull
-#define TAG_LIGHT     0xFFFFFFFFFFFFFFF9ull
-#define TAG_BUS       0xFFFFFFFFFFFFFFF8ull
-#define TAG_SIGNAL    0xFFFFFFFFFFFFFFF6ull
-#define TAG_SLEEPACK  0xFFFFFFFFFFFFFFF4ull
-#define CLIENT_TAG(slot, fd) (((uint64_t) (uint32_t) (fd) << 32) | (uint32_t) (slot))
 
 static void accept_client(struct vrx_compositor *c) {
     int fd = accept4(c->sock_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
@@ -3223,6 +3330,8 @@ int vrx_compositor_main(int argc, char **argv) {
         ev.data.u64 = TAG_SLEEPACK;
         epoll_ctl(c.epoll_fd, EPOLL_CTL_ADD, c.sleep_ack_fd, &ev);
     }
+    display_watch(&c);
+    udev_start(&c);
     logind_init(&c);
     if (c.bus) {
         ev.data.u64 = TAG_BUS;
@@ -3279,6 +3388,10 @@ int vrx_compositor_main(int argc, char **argv) {
                 on_stop(&c);
             } else if (tag == TAG_SLEEPACK) {
                 sleep_ack_fire(&c);
+            } else if (tag == TAG_DISPLAY) {
+                display_readable(&c);
+            } else if (tag == TAG_UDEV) {
+                udev_readable(&c);
             } else {
                 int slot = (int) (uint32_t) tag;
                 int fd = (int) (tag >> 32);
