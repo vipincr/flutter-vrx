@@ -110,6 +110,23 @@ target_link_libraries(
 
 add_test(vrx_screen_light_test vrx_screen_light_test)
 
+# the compositor's door to the display's light (plan 0049 Part C): a fake writer with libvrx-light's (state, generation) contract
+add_executable(vrx_display_port_test
+    vrx_display_port_test.c
+    ../src/vrx_display_port.c
+    ../src/vrx_screen_light.c
+)
+
+target_include_directories(vrx_display_port_test PRIVATE ../src)
+
+target_link_libraries(
+    vrx_display_port_test
+    Unity
+    ${VRX_LIGHT_TARGET}
+)
+
+add_test(vrx_display_port_test vrx_display_port_test)
+
 # the black plane a screen with no dimmable light dims by: a legible dimmest level, black only at 0
 add_executable(vrx_dim_plane_test
     vrx_dim_plane_test.c

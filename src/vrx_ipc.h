@@ -309,10 +309,23 @@ struct vrx_msg_semantics {
 // struct vrx_msg_screen's brightness where the screen cannot dim
 #define VRX_BRIGHTNESS_CANNOT_DIM (-1)
 
+// struct vrx_msg_screen's panel word: what the compositor did to the CRTC (the energy reader counts planes-off as dark)
+#define VRX_PANEL_ON 0         // scanning out the UI
+#define VRX_PANEL_PLANES_OFF 1 // the CRTC stays active (the link carries audio) and every plane is off
+#define VRX_PANEL_DPMS_OFF 2   // the CRTC is off
+
+// vrx-host -> comp: the first two words only (`on`, and `brightness` unused), as before; a shorter message than the whole is that order.
+// comp -> vrx-host: all of it, the state the compositor applied (plan 0049 D5): `lit` and `level` are what libvrx-light last wrote to
+// the light (level in the light's own units, 0 dark or no light), `panel` is the CRTC's.
 struct vrx_msg_screen {
     uint32_t on;          // 0/1
     int32_t brightness;   // comp -> vrx-host only: 0-1000 per mille, perceived; VRX_BRIGHTNESS_CANNOT_DIM
+    uint32_t lit;         // comp -> vrx-host only: the light is lit (0/1)
+    int32_t level;        // comp -> vrx-host only: the device level written
+    uint32_t panel;       // comp -> vrx-host only: VRX_PANEL_*
 };
+// the bytes of an order from vrx-host: `on` and the unused word
+#define VRX_MSG_SCREEN_ORDER_SIZE 8
 
 // struct vrx_msg_power_off's secs_left words below zero
 #define VRX_POWER_OFF_CLOSED (-1)  // the countdown is over: close the dialog

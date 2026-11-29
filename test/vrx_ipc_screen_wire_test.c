@@ -2,6 +2,7 @@
 // The screen's words (vrx_ipc.h VRX_MSG_SCREEN, VRX_MSG_POWER_OFF) against vrx-linux's vectors/screen-wire.json, the one
 // definition of them (its rust/protocol/src/screen.rs is held to the same file). argv[1] is that file; a missing one
 // fails the test, it never passes it.
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,8 +47,9 @@ void test_the_power_off_words_are_the_vectors() {
     TEST_ASSERT_EQUAL_INT(word("\"power_off_seconds\"", "darken"), VRX_POWER_OFF_DARKEN);
 }
 
-void test_the_screen_message_is_two_words_and_the_brightness_is_signed() {
-    TEST_ASSERT_EQUAL_size_t(8, sizeof(struct vrx_msg_screen));
+void test_the_screen_message_is_five_words_an_order_is_the_first_two_and_the_brightness_is_signed() {
+    TEST_ASSERT_EQUAL_size_t(20, sizeof(struct vrx_msg_screen));
+    TEST_ASSERT_EQUAL_size_t(VRX_MSG_SCREEN_ORDER_SIZE, offsetof(struct vrx_msg_screen, lit));
     TEST_ASSERT_EQUAL_UINT32(24, VRX_MSG_SCREEN);
     struct vrx_msg_screen m = { .on = 1, .brightness = VRX_BRIGHTNESS_CANNOT_DIM };
     TEST_ASSERT_TRUE(m.brightness < 0);
@@ -58,6 +60,6 @@ int main(int argc, char **argv) {
     UNITY_BEGIN();
     RUN_TEST(test_the_brightness_word_is_the_vectors);
     RUN_TEST(test_the_power_off_words_are_the_vectors);
-    RUN_TEST(test_the_screen_message_is_two_words_and_the_brightness_is_signed);
+    RUN_TEST(test_the_screen_message_is_five_words_an_order_is_the_first_two_and_the_brightness_is_signed);
     return UNITY_END();
 }
