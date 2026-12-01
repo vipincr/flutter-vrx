@@ -150,6 +150,9 @@ toast_label = 2       # a toast's words: a file name on a 480 px panel takes a s
 #   tile_rows_min: a grid of tiles shows at least this many WHOLE rows where the tiles can still be tile_min_mm; the tiles shrink to fit,
 #     never under tile_min_mm, never under the touch minimum ([floor.touch_target]) and never under what holds the smallest glyph above two
 #     lines of name (a tile too short for its glyph drops it, and a grid of names in one size has no hierarchy), and the grid scrolls past them.
+#   tile_name_whole_words: a tile's name never breaks inside a word (1). A name of several words runs to a second line between words where
+#     one line does not hold it; a name of which one word is wider than the tile stays on one line and ends in an ellipsis (a tap opens it),
+#     where wrapping split it mid-word ("Calculato" over "r", the PicoCalc's launcher, audit G1). Both runtimes honour it.
 #   entry_title_lines_min: a text entry draws its title above the keyboard only where this many whole lines fit; the field's own
 #     hint says what it is for, and an error is never dropped.
 #   digits_min_mm: the clock face's digits are never shorter than this; the rows under them scroll instead of shrinking the time away.
@@ -159,6 +162,7 @@ drawer_scrolls = 1
 pull_edge_clamps = 1
 tile_min_mm = 14
 tile_rows_min = 2
+tile_name_whole_words = 1
 entry_title_lines_min = 1
 digits_min_mm = 14
 
@@ -227,6 +231,21 @@ full = { glow = true, blur_mm = 1.2, spread_mm = 0.2, opacity = 0.7, outline = "
 light = { glow = true, blur_mm = 0.8, spread_mm = 0.2, opacity = 0.7, outline = "border_px.regular", elevation = 2, lift_mm = 0.3 }
 grey = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0, outline = "border_px.thick", elevation = 2, lift_mm = 0 }
 epaper = { glow = false, blur_mm = 0, spread_mm = 0, opacity = 0.0, outline = "border_px.thick", elevation = 2, lift_mm = 0 }
+
+# Two rules about reaching a control by keys (plan 0051 D3, D5), read by both runtimes and by the lints that enforce them.
+# second_act: a long press is a touch gesture, and a keyboard cannot make one (a held key repeats; the hold is never reached,
+# audit A1), so every act a long press does has a twin a key reaches: a key of [keys.media] or a row action the row names. `twin`
+# lists the kinds that count.
+# arrival: a board whose input profile has no pointer draws the focus ring at the first frame, on the screen's first row, so a
+# person with only keys is never shown an unmarked screen; a control that cannot act is absent, never drawn disabled (an idle
+# player shows no transport).
+[focus.second_act]
+twin = ["key", "row_action"]
+
+[focus.arrival]
+pointerless_visible = true
+first_row = true
+dead_controls = "absent"
 
 # --- gradients (plan 0025 D4) ----------------------------------------------------------------------------------------
 # A named gradient: its angle in degrees (0 runs left to right, 90 top to bottom), its stops (a slot, where it sits in
@@ -321,6 +340,147 @@ moments = ["boot_to_splash", "splash_to_ui", "screen_off", "screen_on", "power_o
 [transition.resume]
 essentials_max_ms = 1500
 splash_level_permille = 500
+
+# --- the wait (plan 0050 D1, D2, D5) -----------------------------------------------------------------------------------------
+# A person who waits is told, by [component.wait], on every runtime; the component owns the clock below, so no applet writes a timer.
+# An applet raises a wait (a label, and a count where the work has one) and clears it; the component does the rest:
+#   show_delay_ms           a wait shows nothing until it has lasted this long (a wait that ends sooner never flashes an indicator)
+#   min_visible_ms          an indicator that was shown stays at least this long (a fast completion never flickers)
+#   label_after_ms          a wait that has lasted this long names what it is doing: a label from [wait.label]
+#   count_or_cancel_after_ms  a wait that has lasted this long shows its count (determinate) or an elapsed figure, and offers Cancel
+#                           where the work can be cancelled
+# Each is capped by a [floor.wait_*] row, which carries its source; the starting values are the rows' sources' own (500 ms from
+# Android's ContentLoadingProgressBar, 3 s from Fluent 2, 10 s from NN/g), set on the bench where a panel needs another.
+# The form is chosen by the work: indeterminate while its length is unknown, determinate the moment a count exists (N of M, percent),
+# never circular to linear on the switch (Apple HIG). The motion tiers draw the indicator in [gradient.signal]; the still tier
+# (e-paper), and any tier under reduced motion, cannot loop, so it draws [wait.still]: a static glyph beside the label, and for
+# determinate a bar that moves in steps_per_bar equal steps, at most one step each step_ms (the cadence is a starting value, to be
+# measured on a panel; the one full refresh at the end is the panel's own).
+[wait]
+show_delay_ms = 500
+min_visible_ms = 500
+label_after_ms = 3000
+count_or_cancel_after_ms = 10000
+
+[wait.still]
+glyph = "\u2026"            # the horizontal ellipsis (U+2026, in [glyphs.symbols] punctuation): the busy mark every face carries
+step_ms = 1000
+steps_per_bar = 10
+
+# The words of a wait, one home for every runtime (plan 0050 D3): a model names a label by its key and never spells it. Each is an
+# -ing phrase of at most three words, sentence case, ending in "..." (Fluent 2; patterns rule 9), never a bare "Loading": the resolver
+# refuses a label that is not.
+[wait.label]
+preparing_voices = "Preparing voices..."
+opening_music = "Opening music..."
+scanning = "Scanning..."
+loading_files = "Loading files..."
+# The SD card format's phases (the Storage applet, the one determinate caller before plan 0050 Part D), in the order a format runs them.
+getting_ready = "Getting ready..."
+erasing_card = "Erasing the card..."
+writing_card = "Writing the card..."
+checking_card = "Checking the card..."
+# The Flutter applets' waits (plan 0050 Part D), appended so the ids above keep their numbers.
+joining = "Joining..."
+connecting = "Connecting..."
+looking_for_updates = "Looking for updates..."
+installing = "Installing..."
+reading_usage = "Reading usage..."
+reading_device = "Reading device..."
+opening_file = "Opening file..."
+loading_notes = "Loading notes..."
+opening_note = "Opening note..."
+starting_camera = "Starting camera..."
+saving_photo = "Saving photo..."
+opening_mic = "Opening mic..."
+sending_request = "Sending request..."
+loading_licence = "Loading licence..."
+loading_time_zones = "Loading time zones..."
+thinking = "Thinking..."
+# The LVGL applets' waits (plan 0050 Part D): the radio's and the store's work, appended so the ids above keep their numbers.
+turning_off = "Turning off..."
+forgetting = "Forgetting..."
+updating = "Updating..."
+uninstalling = "Uninstalling..."
+starting = "Starting..."
+
+# --- the player pattern and its keys (plan 0051 D1, D2) ---------------------------------------------------------------------
+# One information architecture and one key table for every applet that plays media, on every runtime: the LVGL view and the Flutter
+# view are built from these rows, so they cannot drift (audit A8). The library comes first, because choosing music is the task a
+# person arrives with.
+#   pattern.fold_primary_rows_min  an applet declares its primary row (`primary` below); that many rows of it are visible on its first
+#                                  screen, idle, on the smallest panel (the fold floor, audit A3). A walk measures it.
+#   pattern.player.window_rows     a list holds this many rows and the total; the next window is asked for as the focus nears the end
+#                                  (plan 0051 D4). A fixed cap that is not a window is the defect this replaces.
+#   screens   kind "list" is a ring of rows; kind "keys" is driven by keys alone and has no focus stops (Now playing). `windowed` lists
+#             show their count in the heading when `count_in_heading`; `heading_names_folder` makes the heading the folder's name.
+#   rows      the home list, in order. `when = "loaded"` shows the row only while something is loaded; `arrival_focus` is where the
+#             focus lands on arrival when the row is there (otherwise the first row); `counted` appends the row's count.
+[pattern]
+fold_primary_rows_min = 1
+
+[pattern.player]
+window_rows = 12
+primary = "scores"
+screens = [
+  { id = "home", kind = "list", windowed = false, count_in_heading = false, heading = "Music", heading_names_folder = false },
+  { id = "now_playing", kind = "keys", windowed = false, count_in_heading = false, heading = "Now playing", heading_names_folder = false },
+  { id = "scores", kind = "list", windowed = true, count_in_heading = true, heading = "Scores", heading_names_folder = false },
+  { id = "music_files", kind = "list", windowed = true, count_in_heading = false, heading = "Music files", heading_names_folder = true },
+  { id = "queue", kind = "list", windowed = true, count_in_heading = true, heading = "Queue", heading_names_folder = false },
+  { id = "add_score", kind = "list", windowed = true, count_in_heading = true, heading = "Add a score", heading_names_folder = false },
+  { id = "keys_help", kind = "list", windowed = false, count_in_heading = false, heading = "Keys", heading_names_folder = false },
+  # appended, so the ids above keep their numbers (plan 0051 D8)
+  { id = "playback", kind = "list", windowed = false, count_in_heading = false, heading = "Playback", heading_names_folder = false },
+]
+rows = [
+  { id = "now_playing", label = "Now playing", opens = "now_playing", when_loaded = true, arrival_focus = true, counted = false },
+  { id = "scores", label = "Scores", opens = "scores", when_loaded = false, arrival_focus = false, counted = true },
+  { id = "music_files", label = "Music files", opens = "music_files", when_loaded = false, arrival_focus = false, counted = false },
+  { id = "queue", label = "Queue", opens = "queue", when_loaded = false, arrival_focus = false, counted = true },
+  { id = "playback", label = "Playback", opens = "playback", when_loaded = true, arrival_focus = false, counted = false },
+]
+
+# Every media action is reachable on every input capability (plan 0051 D8). A keyboard reaches an action by its binding in [keys.media];
+# a finger and a pad (arrows, Enter, Back: no letters, so none of those keys) reach it by a row, and a board is never asked for a key it
+# does not have. Each action is in exactly one list below, and the resolver refuses one that is in none (an action nobody without a
+# keyboard can do) or in two:
+#   playback    a row of the Playback screen (one home row, shown while something is loaded; it lists the action by its `what`, in this
+#               order; an action that does not apply, a tempo with no score loaded, is absent, never drawn disabled)
+#   row         a row of the screen it acts on: Add a score and Up one folder are rows of Scores and Music files, a folder row goes into it
+#   hold        the second act of a row, a long press by touch and Enter held on a pad ([focus.second_act]): queue and remove
+#   system      the display server's own: Back is a key, a header control and a gesture on every board
+#   keyboard    a help that prints keys, meaningful only with a keyboard
+[pattern.player.reach]
+playback = ["play_pause", "previous", "next", "seek_back", "seek_forward", "tempo_down", "tempo_up", "shuffle", "repeat"]
+row = ["add_score", "folder_up", "folder_into"]
+hold = ["queue", "remove"]
+system = ["back"]
+keyboard = ["keys_help"]
+
+# The media key table. An action is bound to `keys` (names from the resolver's one vocabulary: letters, digits, f1 to f12, and esc
+# space delete left right up down comma period bracket_left bracket_right question media_play_pause) on the `screens` it names ("*" is
+# every screen of pattern.player), and no key is bound twice on one screen (the resolver refuses it): Left and Right are previous and next
+# on Now playing and folder up and into on Music files, and mean nothing elsewhere. `step` with `unit` is a stepping action's size in
+# that unit, a seek's 5 s and a tempo's 5 percent; `commit = "release"` sends a stepped value once, when the key comes up (audit A6),
+# never once per press. The keyboard's Enter is not here: it is the focused row's act, and never repeats.
+[keys.media]
+back = { keys = ["esc"], screens = ["*"], what = "Back one screen; on the home list, leave" }
+play_pause = { keys = ["space", "media_play_pause"], screens = ["*"], what = "Play or pause" }
+previous = { keys = ["left"], screens = ["now_playing"], what = "Previous" }
+next = { keys = ["right"], screens = ["now_playing"], what = "Next" }
+folder_up = { keys = ["left"], screens = ["music_files"], what = "Up one folder" }
+folder_into = { keys = ["right"], screens = ["music_files"], what = "Into the folder" }
+seek_back = { keys = ["comma"], screens = ["*"], what = "Seek back", step = 5, unit = "s", commit = "release" }
+seek_forward = { keys = ["period"], screens = ["*"], what = "Seek forward", step = 5, unit = "s", commit = "release" }
+tempo_down = { keys = ["bracket_left"], screens = ["*"], what = "Slower", step = 5, unit = "percent", commit = "release" }
+tempo_up = { keys = ["bracket_right"], screens = ["*"], what = "Faster", step = 5, unit = "percent", commit = "release" }
+shuffle = { keys = ["s"], screens = ["*"], what = "Shuffle" }
+repeat = { keys = ["r"], screens = ["*"], what = "Repeat" }
+queue = { keys = ["q"], screens = ["scores", "music_files"], what = "Queue the focused row" }
+add_score = { keys = ["a"], screens = ["scores"], what = "Add a score" }
+remove = { keys = ["delete"], screens = ["scores", "queue"], what = "Remove the focused row" }
+keys_help = { keys = ["f1", "question"], screens = ["*"], what = "Show the keys" }
 
 # --- the light (plan 0033 D2) ----------------------------------------------------------------------------------------------
 # One number is a brightness everywhere: per mille, 0 to 1000, PERCEIVED. It is CIE 1931 lightness L* (CIE 15:2004, the
@@ -1180,6 +1340,34 @@ paths = ["transition.toast_ms"]
 max_ms = 5000
 catches = "a toast that stays over the content: it hides what a person is reading for longer than a message needs"
 source = "plan 0048 D4 (a toast ends at its time bound); the cap is a starting value, set on the bench with the 2500 ms bound"
+
+[floor.wait_show_delay]
+kind = "bound"
+paths = ["wait.show_delay_ms"]
+max_ms = 1000
+catches = "a wait that shows nothing for longer than a person tolerates: a screen that looks hung before the indicator comes"
+source = "patterns.md rule 3: NN/g response-time limits (1 s is the longest a person's flow of thought stays unbroken, so something must be visible by then); the 500 ms start is Android ContentLoadingProgressBar MIN_DELAY_MS; plan 0050 D2"
+
+[floor.wait_min_visible]
+kind = "bound"
+paths = ["wait.min_visible_ms"]
+max_ms = 1000
+catches = "an indicator held after the work is done for longer than a flicker needs: the wait the component adds itself"
+source = "patterns.md rule 4: Android ContentLoadingProgressBar MIN_SHOW_TIME_MS (500 ms, so a fast completion does not flash); the 1 s cap is NN/g's limit, since holding an indicator past it is itself a wait; plan 0050 D2"
+
+[floor.wait_label_after]
+kind = "bound"
+paths = ["wait.label_after_ms"]
+max_ms = 3000
+catches = "a wait of several seconds that names nothing: a person cannot tell what the device is doing"
+source = "patterns.md rule 9: Fluent 2 (a text label for a wait over 3 s, a specific -ing phrase of three words or fewer ending \"...\"); NN/g progress indicators; plan 0050 D2"
+
+[floor.wait_count_or_cancel_after]
+kind = "bound"
+paths = ["wait.count_or_cancel_after_ms"]
+max_ms = 10000
+catches = "a long wait that shows neither how far it is nor a way out"
+source = "patterns.md rules 6 and 10: NN/g (10 s is the limit of attention; a longer wait shows percent-done and can be cancelled); Apple HIG and GNOME HIG (determinate whenever measurable, Cancel where the work can stop); plan 0050 D2"
 
 [floor.focus_on_fill]
 kind = "focus"
@@ -2490,23 +2678,27 @@ hint = { colour = "colour.on_error" }
 [component.toast.size.md]
 [component.toast.state.rest]
 
-[component.progress]
+# The one wait component (plan 0050 D1), grown from the determinate progress bar. forms: how the length of the work is shown, indeterminate
+# (a segment in motion, the work's length unknown) or determinate (the indicator's extent is the fraction done); the variants are its
+# shape, linear or circular. The timing is [wait], the words [wait.label], the still tier's drawing [wait.still].
+[component.wait]
 parts = ["track", "indicator"]
 interactive = false
-[component.progress.base]
+forms = ["indeterminate", "determinate"]
+[component.wait.base]
 track = { radius = "radius_mm.xs", motion = "micro.value" }
 indicator = { radius = "radius_mm.xs" }
-[component.progress.variant.linear]
+[component.wait.variant.linear]
 track = { fill = "colour.outline_faint" }
 indicator = { fill = "gradient.signal" }   # the accent in motion; a tier without gradients draws the gradient's fallback slot
-[component.progress.variant.circular]
+[component.wait.variant.circular]
 track = { colour = "colour.outline_faint", stroke = "border_px.thick", radius = "radius_mm.pill" }
 indicator = { colour = "colour.primary", stroke = "border_px.thick", radius = "radius_mm.pill" }
-[component.progress.size.sm]
+[component.wait.size.sm]
 track = { height = "spacing_mm.xs" }
-[component.progress.size.md]
+[component.wait.size.md]
 track = { height = "spacing_mm.sm" }
-[component.progress.state.rest]
+[component.wait.state.rest]
 
 [component.top_bar]
 parts = ["container", "title"]
