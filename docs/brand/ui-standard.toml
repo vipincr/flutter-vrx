@@ -157,6 +157,14 @@ toast_label = 2       # a toast's words: a file name on a 480 px panel takes a s
 #     hint says what it is for, and an error is never dropped.
 #   digits_min_mm: the clock face's digits are never shorter than this; the rows under them scroll instead of shrinking the time away.
 
+[settings]
+# The order the Settings applet lists its categories in, the same on every runtime (the one place it is written): these first, in this order, then
+# any other category (About, Legal, an applet's own) in the order its rows were first seen. A feature that adds a page through the registry (Sound,
+# whose rows come after the table's) takes its place here, never by the order its rows happen to be walked in. The C applet reads it as
+# UI_SETTINGS_CATEGORY_ORDER (ui_standard.h); the Flutter kit's SettingsCategory enum lists the same names in the same order, and the gate
+# (settings-category-order) holds the enum to this row. A frozen contract: a brand does not reorder Settings.
+category_order = ["Display", "Sound", "Power", "Time", "Network", "Device"]
+
 [layout]
 drawer_scrolls = 1
 pull_edge_clamps = 1
